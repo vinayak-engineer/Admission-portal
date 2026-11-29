@@ -10,7 +10,7 @@
 // created after you reviewed the snapshot, and it verifies confirmation evidence afterwards.
 import path from 'node:path';
 import fs from 'node:fs';
-import { DATA_DIR, get, insert, nowIso, update, run } from '../db/index.js';
+import { DATA_DIR, get, insert, isHosted, nowIso, update, run } from '../db/index.js';
 import { decryptSecret, redact } from '../lib/crypto.js';
 import { getProfile, notify, setApplicationStatus } from '../lib/services.js';
 import { getSetting } from '../lib/settings.js';
@@ -56,6 +56,10 @@ export async function startSession(appId: number, opts: { mode?: string; url?: s
     update('automation_sessions', sid, { status: 'completed', ended_at: nowIso(), stop_reason: 'Assisted mode – no browser control' });
     log(sid, appId, mode, 'assisted_session', 'ok', { details: 'Prepared data pack and checklist; you complete the portal yourself.' });
     return sessionRow(sid);
+  }
+  if (isHosted()) {
+    update('automation_sessions', sid, { status: 'failed', ended_at: nowIso(), stop_reason: 'Browser automation runs only in the local app' });
+    throw Object.assign(new Error('Autofill and Controlled Automation need a browser on your own computer. Open the local app (./start.sh) for this step, or switch this application to Assisted mode.'), { status: 400 });
   }
   if (!url) {
     update('automation_sessions', sid, { status: 'failed', ended_at: nowIso(), stop_reason: 'No portal URL recorded for this application/program/university' });

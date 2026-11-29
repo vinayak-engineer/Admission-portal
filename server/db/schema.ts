@@ -1,3 +1,11 @@
+// Database schema migrations, applied in order and recorded in schema_migrations.
+// Kept as a TypeScript module (not .sql files) so serverless bundles always include it.
+// To change the schema, append a new entry – never edit an applied migration.
+
+export const MIGRATIONS: { name: string; sql: string }[] = [
+  {
+    name: "001_init.sql",
+    sql: `
 -- Admissions Portal schema v1
 -- Conventions:
 --   * Columns ending in _json hold JSON text (arrays/objects); the API parses them.
@@ -542,3 +550,6 @@ CREATE TABLE saved_views (
   created_at TEXT NOT NULL,
   UNIQUE (page, name)
 );
+`,
+  },
+];

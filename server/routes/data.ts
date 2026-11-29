@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Papa from 'papaparse';
 import ExcelJS from 'exceljs';
-import { all, audit, closeDb, dbPath, get, insert, nowIso, openDb, tx } from '../db/index.js';
+import { all, audit, closeDb, dbPath, get, insert, isRemoteDb, nowIso, openDb, tx } from '../db/index.js';
 import { classifyDegreeType, domainFromUrl, normalizeProgramName, normalizeUniversityName } from '../lib/normalize.js';
 import { listApplications, listPrograms, recordHistory, updateTracked } from '../lib/services.js';
 import { backupDatabase, backupDir } from '../scheduler.js';
@@ -363,6 +363,7 @@ dataRouter.get('/export/:entity', async (req, res) => {
 
 // ---------------------------------------------------------------- backups
 dataRouter.get('/backups', (_req, res) => {
+  if (isRemoteDb()) return res.json({ hosted: true, files: [], database: 'Turso (hosted)', dir: null });
   const dir = backupDir();
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.db')).sort().reverse().map((f) => {
     const st = fs.statSync(path.join(dir, f));
@@ -382,6 +383,7 @@ dataRouter.post('/backups/restore', (req, res) => {
   if (!/^portal-[\w\-]+\.db$/.test(file)) return res.status(400).json({ error: 'Invalid backup name' });
   const src = path.join(backupDir(), file);
   if (!fs.existsSync(src)) return res.status(404).json({ error: 'Backup not found' });
+  if (isRemoteDb()) return res.status(400).json({ error: 'Restore of file backups is only available in the local app. Turso keeps point-in-time backups of the hosted database.' });
   if (req.body?.confirm !== 'RESTORE') return res.status(400).json({ error: 'Confirmation required' });
   const target = dbPath();
   backupDatabase('pre-restore');

@@ -1,7 +1,9 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { PROJECT_ROOT } from './db/index.js';
+import { PROJECT_ROOT, isHosted } from './db/index.js';
+import { isCronAuthorized, loginHandler, logoutHandler, meHandler, requireAuth } from './lib/auth.js';
+import { runDueJobs } from './scheduler.js';
 import { coreRouter } from './routes/core.js';
 import { programsRouter } from './routes/programs.js';
 import { applicationsRouter } from './routes/applications.js';
@@ -22,9 +24,12 @@ export function createApp() {
   //  2. Mutating API requests must carry X-Portal-Client. Browsers cannot add custom headers to
   //     cross-site requests without a CORS preflight, which this server never approves – so other
   //     websites you visit cannot change your data.
+  // On Vercel the portal is reached via its public domain; access is protected by the password login instead.
+  const hosted = isHosted();
+  if (hosted) app.set('trust proxy', true);
   app.use((req: Request, res: Response, next: NextFunction) => {
     const host = req.headers.host ?? '';
-    if (!ALLOWED_HOSTS.test(host)) return res.status(403).json({ error: 'Forbidden host' });
+    if (!hosted && !ALLOWED_HOSTS.test(host)) return res.status(403).json({ error: 'Forbidden host' });
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -36,6 +41,15 @@ export function createApp() {
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.post('/api/auth/login', loginHandler);
+  app.post('/api/auth/logout', logoutHandler);
+  app.get('/api/auth/me', meHandler);
+  app.use(requireAuth);
+  // Scheduled jobs on Vercel: Vercel Cron calls this daily; it runs whatever jobs are due.
+  app.get('/api/cron/tick', async (req, res) => {
+    if (!isCronAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' });
+    res.json({ ran: await runDueJobs() });
+  });
   app.use('/api', coreRouter);
   app.use('/api', programsRouter);
   app.use('/api', applicationsRouter);
@@ -43,8 +57,8 @@ export function createApp() {
   app.use('/api', discoveryRouter);
   app.use('/api', automationRouter);
   app.use('/api', dataRouter);
-  // A local fake university portal used to test/demo the automation agent safely.
-  app.use('/mock-portal', mockPortalRouter);
+  // A local fake university portal used to test/demo the automation agent safely (local app only).
+  if (!hosted) app.use('/mock-portal', mockPortalRouter);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

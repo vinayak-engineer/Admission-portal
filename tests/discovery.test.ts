@@ -11,7 +11,7 @@ let ctx: ReturnType<typeof setup>;
 let c: RunCounters;
 beforeEach(() => {
   ctx = setup();
-  const runId = insert('discovery_runs', { trigger: 'manual', started_at: nowIso(), status: 'running' });
+  const runId = insert('discovery_runs', { trigger: 'manual', started_at: nowIso(), status: 'completed' });
   c = { runId, programs_found: 0, programs_added: 0, programs_updated: 0, universities_added: 0, notifications_created: 0, log: [] };
 });
 

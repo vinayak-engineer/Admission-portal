@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { all, audit, get, run } from '../db/index.js';
+import { all, audit, get, isHosted, run } from '../db/index.js';
+import { waitUntil } from '@vercel/functions';
 import { getSetting, setSetting } from '../lib/settings.js';
 import { runDiscovery, isDiscoveryRunning } from '../discovery/engine.js';
 import { acceptPendingChange, rejectPendingChange } from '../discovery/ingest.js';
@@ -35,12 +36,14 @@ discoveryRouter.post('/discovery/run', async (req, res) => {
   const retryOf = req.body?.retryOf ? Number(req.body.retryOf) : undefined;
   audit('discovery', null, 'manual_run', { providers, retryOf });
   // Run in the background; the UI polls /discovery/status.
-  runDiscovery({ trigger: retryOf ? 'retry' : 'manual', providers, retryOf })
+  const work = runDiscovery({ trigger: retryOf ? 'retry' : 'manual', providers, retryOf })
     .then(() => {
       const job = get(`SELECT * FROM scheduled_jobs WHERE name = 'discovery'`);
       run(`UPDATE scheduled_jobs SET last_run_at = ?, next_run_at = COALESCE(next_run_at, ?) WHERE name = 'discovery'`, [new Date().toISOString(), nextRunFrom(job?.frequency ?? 'weekly')]);
     })
     .catch((e) => console.error('[discovery]', e?.message ?? e));
+  // On Vercel, keep the function alive after responding until the run finishes (within its time budget).
+  if (isHosted()) waitUntil(work);
   res.status(202).json({ started: true });
 });
 

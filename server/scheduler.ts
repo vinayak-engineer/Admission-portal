@@ -2,7 +2,7 @@
 // schedules survive restarts. A missed run (PC was off) runs once at the next start-up.
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, get, nowIso, run, todayIso, DATA_DIR, raw, dbPath } from './db/index.js';
+import { all, get, nowIso, run, todayIso, DATA_DIR, raw, dbPath, isRemoteDb } from './db/index.js';
 import { runDiscovery, isDiscoveryRunning } from './discovery/engine.js';
 import { addDays, listApplications, notify } from './lib/services.js';
 import { getSetting } from './lib/settings.js';
@@ -38,15 +38,25 @@ export async function runJob(name: string) {
   }
 }
 
+/** Runs every job whose next_run_at has passed. Used by the local timer and by Vercel Cron (/api/cron/tick). */
+export async function runDueJobs(): Promise<{ job: string; ok: boolean; error?: string }[]> {
+  // A job flagged "running" for over 20 minutes was interrupted (crash, serverless timeout) – release it.
+  run(`UPDATE scheduled_jobs SET running = 0 WHERE running = 1 AND (last_run_at IS NULL OR last_run_at < ?)`, [new Date(Date.now() - 20 * 60_000).toISOString()]);
+  const due = all(`SELECT * FROM scheduled_jobs WHERE enabled = 1 AND paused = 0 AND running = 0 AND next_run_at IS NOT NULL AND next_run_at <= ?`, [nowIso()]);
+  const out: { job: string; ok: boolean; error?: string }[] = [];
+  for (const j of due) {
+    try { await runJob(j.name); out.push({ job: j.name, ok: true }); } catch (e: any) {
+      console.error(`[scheduler] ${j.name} failed:`, e?.message ?? e);
+      out.push({ job: j.name, ok: false, error: String(e?.message ?? e) });
+    }
+  }
+  return out;
+}
+
 let timer: NodeJS.Timeout | null = null;
 export function startScheduler() {
   run('UPDATE scheduled_jobs SET running = 0'); // clear stale flags after a crash/restart
-  const tick = async () => {
-    const due = all(`SELECT * FROM scheduled_jobs WHERE enabled = 1 AND paused = 0 AND running = 0 AND next_run_at IS NOT NULL AND next_run_at <= ?`, [nowIso()]);
-    for (const j of due) {
-      try { await runJob(j.name); } catch (e: any) { console.error(`[scheduler] ${j.name} failed:`, e?.message ?? e); }
-    }
-  };
+  const tick = () => runDueJobs().catch((e) => console.error('[scheduler]', e));
   setTimeout(tick, 5_000);
   timer = setInterval(tick, 60_000);
 }
@@ -118,10 +128,11 @@ export function backupDir() {
 }
 
 export function backupDatabase(label = 'auto') {
+  if (dbPath() === ':memory:') return { file: '(in-memory database – nothing to back up)' };
+  if (isRemoteDb()) return { file: '(hosted Turso database – backed up by Turso; use Export → JSON for your own copy)' };
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `portal-${new Date().toISOString().replace(/[:.]/g, '-')}-${label}.db`);
-  if (dbPath() === ':memory:') return { file: '(in-memory database – nothing to back up)' };
   raw().exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
   fs.chmodSync(file, 0o600);
   const keep = getSetting<any>('backup')?.keep_last ?? 20;

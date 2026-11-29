@@ -5,6 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import { queryClient } from './lib/api';
 import Layout from './components/Layout';
+import AuthGate from './components/AuthGate';
 import { Toaster } from './components/ui';
 import Dashboard from './pages/Dashboard';
 import Universities from './pages/Universities';
@@ -24,6 +25,7 @@ import SettingsPage from './pages/Settings';
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
+      <AuthGate>
       <BrowserRouter>
         <Routes>
           <Route element={<Layout />}>
@@ -45,6 +47,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           </Route>
         </Routes>
       </BrowserRouter>
+      </AuthGate>
       <Toaster />
     </QueryClientProvider>
   </React.StrictMode>,

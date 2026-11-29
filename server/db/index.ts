@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { MIGRATIONS } from './schema.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(here, '../..');
@@ -9,9 +11,34 @@ export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR
 
 type Row = Record<string, any>;
 
-let db: DatabaseSync | null = null;
+/** Minimal synchronous driver surface shared by node:sqlite and libsql (Turso). */
+interface Driver {
+  exec(sql: string): unknown;
+  prepare(sql: string): { all(...p: any[]): unknown[]; get(...p: any[]): unknown; run(...p: any[]): { changes: number | bigint; lastInsertRowid: number | bigint } };
+  close(): void;
+}
+
+let db: Driver | null = null;
 let currentPath = '';
 const columnCache = new Map<string, Set<string>>();
+
+/** Turso (hosted) mode is active when a libSQL URL is configured. */
+export function remoteUrl(): string | null {
+  return process.env.TURSO_DATABASE_URL || process.env.LIBSQL_URL || null;
+}
+export function isRemoteDb() {
+  return !!remoteUrl() && currentPath === remoteUrl();
+}
+/** True when running on Vercel (serverless): no local disk, no browser automation, no in-process scheduler. */
+export function isHosted() {
+  return !!process.env.VERCEL;
+}
+
+function openLibsql(target: string, authToken?: string): Driver {
+  // libsql is CommonJS with a better-sqlite3-compatible synchronous API.
+  const Database = createRequire(import.meta.url)('libsql');
+  return new Database(target, authToken ? { authToken } : {});
+}
 
 export function nowIso() {
   return new Date().toISOString();
@@ -24,19 +51,37 @@ export function dbPath() {
   return currentPath;
 }
 
-/** Open (or re-open) the database. `file` may be ':memory:' for tests. */
-export function openDb(file = process.env.DATABASE_PATH || path.join(DATA_DIR, 'portal.db')) {
+/**
+ * Open (or re-open) the database.
+ *  - TURSO_DATABASE_URL set → hosted Turso database (libsql driver)
+ *  - otherwise a local SQLite file (node:sqlite). `file` may be ':memory:' for tests.
+ *  - DB_DRIVER=libsql forces the libsql driver on a local file (used to test Turso compatibility).
+ */
+export function openDb(file?: string) {
   if (db) db.close();
+  columnCache.clear();
+  const url = remoteUrl();
+  if (!file && url) {
+    db = openLibsql(url, process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN);
+    currentPath = url;
+    db.exec('PRAGMA foreign_keys = ON;');
+    migrate();
+    return db;
+  }
+  if (!file && isHosted()) {
+    throw new Error('TURSO_DATABASE_URL is not set. On Vercel the portal needs a Turso database (see README → Hosting on Vercel).');
+  }
+  file = file ?? (process.env.DATABASE_PATH || path.join(DATA_DIR, 'portal.db'));
   if (file !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true, mode: 0o700 });
+    if (path.resolve(path.dirname(file)) === path.resolve(DATA_DIR)) {
+      try { fs.chmodSync(DATA_DIR, 0o700); } catch { /* ignore */ }
+    }
   }
-  if (file !== ':memory:' && path.resolve(path.dirname(file)) === path.resolve(DATA_DIR)) {
-    try { fs.chmodSync(DATA_DIR, 0o700); } catch { /* ignore */ }
-  }
-  db = new DatabaseSync(file);
+  db = process.env.DB_DRIVER === 'libsql' ? openLibsql(file) : new DatabaseSync(file);
   currentPath = file;
-  columnCache.clear();
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   migrate();
   if (file !== ':memory:') {
     try { fs.chmodSync(file, 0o600); } catch { /* ignore */ }
@@ -49,7 +94,7 @@ export function closeDb() {
   db = null;
 }
 
-export function raw(): DatabaseSync {
+export function raw(): Driver {
   if (!db) openDb();
   return db!;
 }
@@ -57,20 +102,17 @@ export function raw(): DatabaseSync {
 function migrate() {
   const d = db!;
   d.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
-  const dir = path.join(here, 'migrations');
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
   const applied = new Set((d.prepare('SELECT name FROM schema_migrations').all() as Row[]).map((r) => r.name));
-  for (const f of files) {
-    if (applied.has(f)) continue;
-    const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+  for (const m of MIGRATIONS) {
+    if (applied.has(m.name)) continue;
     d.exec('BEGIN');
     try {
-      d.exec(sql);
-      d.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(f, nowIso());
+      d.exec(m.sql);
+      d.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(m.name, nowIso());
       d.exec('COMMIT');
     } catch (e) {
-      d.exec('ROLLBACK');
-      throw new Error(`Migration ${f} failed: ${(e as Error).message}`);
+      try { d.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      throw new Error(`Migration ${m.name} failed: ${(e as Error).message}`);
     }
   }
 }

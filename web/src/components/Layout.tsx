@@ -41,7 +41,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">Documents are never uploaded or stored.</div>
+        <SidebarFooter />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
@@ -98,6 +98,19 @@ function Group({ title, items, render }: { title: string; items: any[]; render: 
     <div className="mb-1">
       <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{title}</div>
       {items.map(render)}
+    </div>
+  );
+}
+
+function SidebarFooter() {
+  const { data: me } = useApi<any>(['auth-me'], '/auth/me');
+  const { data: meta } = useApi<any>(['meta'], '/meta');
+  const signOut = async () => { await api('/auth/logout', { method: 'POST' }); window.location.reload(); };
+  return (
+    <div className="space-y-1 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400">
+      <div>{meta?.hosted ? 'Hosted on Vercel · data in Turso' : 'Local app · data on this PC'}</div>
+      <div>Documents are never uploaded or stored.</div>
+      {me?.authRequired && <button className="text-indigo-600 hover:underline" onClick={signOut}>Sign out</button>}
     </div>
   );
 }

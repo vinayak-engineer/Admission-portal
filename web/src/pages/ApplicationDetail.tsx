@@ -237,6 +237,7 @@ export function ActionLog({ actions }: { actions: any[] }) {
 
 function AutomationTab({ a }: { a: any }) {
   const { data: pack } = useApi<any>(['pack', a.id], `/applications/${a.id}/autofill-pack`);
+  const { data: meta } = useApi<any>(['meta'], '/meta');
   const { data: ov } = useApi<any>(['automation-overview'], '/automation/overview', { refetchInterval: 5000 });
   const session = ov?.sessions?.find((s: any) => s.application_id === a.id && s.live);
   const [scan, setScan] = useState<any>(null);
@@ -258,6 +259,7 @@ function AutomationTab({ a }: { a: any }) {
             {a.automation_mode === 'Autofill' && 'Opens the portal in a visible Chromium window. You log in / navigate; the agent fills fields it can map from your verified profile. It never clicks buttons.'}
             {a.automation_mode === 'Controlled Automation' && 'Like Autofill, and it may click Save / Next / Back. It always stops before payment, declarations/terms and final submission, and on CAPTCHA / verification codes.'}
           </div>
+          {meta?.hosted && a.automation_mode !== 'Assisted' && <Callout kind="info" className="mb-3">You're using the hosted portal. Autofill and Controlled Automation open a browser on <b>your own computer</b>, so run them from the local app (<code>./start.sh</code>). Assisted mode and the data pack work here.</Callout>}
           <Callout kind="warn" className="mb-3"><b>Safeguards:</b> never invents data or essays · never ticks declarations · never pays · never submits without your approval · never bypasses CAPTCHA/MFA/blocks · passwords only from your encrypted vault and never logged.</Callout>
           {!a.portal && <Callout kind="danger" className="mb-3">No application portal URL recorded. Set it on the Overview tab, the course or the university.</Callout>}
           <div className="flex flex-wrap gap-2">

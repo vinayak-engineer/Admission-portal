@@ -136,11 +136,63 @@ Set the mode per application (Overview tab) or the default mode (Automation Cent
 
 ---
 
-## 8. Testing
+## 8. Hosting on Vercel
+
+The same code runs on Vercel, with these differences:
+
+| | Local app (`./start.sh`) | Hosted on Vercel |
+|---|---|---|
+| Database | SQLite file `data/portal.db` | Turso (hosted SQLite), via `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` |
+| Access | 127.0.0.1 only, no login | Public URL protected by a **password login** (`APP_PASSWORD`), signed 30-day session cookie |
+| Scheduled jobs | In-process timer | **Vercel Cron**, daily at 06:00 UTC (`/api/cron/tick`, protected by `CRON_SECRET`), which runs whatever is due (weekly discovery, daily reminders) |
+| Discovery runs | Unlimited time | Each run works within a ~4.5-minute budget; remaining research continues in the next run |
+| Browser automation | Assisted, Autofill, Controlled | **Assisted only.** Autofill/Controlled need a browser on your computer, so use the local app for those steps |
+| Backups | Daily files in `data/backups` | Turso point-in-time backups + Export → JSON |
+| Credential encryption key | macOS Keychain | `ENCRYPTION_KEY` environment variable |
+| Import file size | 15 MB | 3 MB (Vercel request limit) |
+
+### Environment variables (Vercel → Project → Settings → Environment Variables)
+
+| Variable | Required | Notes |
+|---|---|---|
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | yes | Added automatically when you connect Turso from the Vercel Marketplace (Storage tab) |
+| `APP_PASSWORD` | yes | Your sign-in password: long and unique. Set it yourself |
+| `SESSION_SECRET` | yes | Random, 32+ characters (signs login cookies) |
+| `ENCRYPTION_KEY` | yes | 64 hex characters (encrypts saved portal credentials / API key). **Never change it** after saving credentials |
+| `CRON_SECRET` | yes | Random string. Vercel Cron sends it automatically |
+| `ANTHROPIC_API_KEY` | optional | Enables Claude web research (or save it in Settings) |
+
+Generate random values with:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Deploy / redeploy
+```bash
+export PATH="$HOME/.local/node/bin:$PATH"
+npx vercel login          # once
+npx vercel deploy --prod  # each release
+```
+The app fails closed: until the login variables are set it answers "not configured" instead of exposing data.
+
+### Moving local data to the hosted database
+```bash
+npx vercel env pull .env.local                     # gets the Turso URL/token (file is git-ignored)
+set -a; source .env.local; set +a
+npm run db:copy-to-turso -- --yes                  # REPLACES hosted data with data/portal.db
+rm .env.local
+```
+
+To work locally against the hosted data (e.g. for Autofill), start the local app with `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN` set: both copies then share one database.
+
+---
+
+## 9. Testing
 
 ```bash
 export PATH="$HOME/.local/node/bin:$PATH"
-npm test            # 60 automated tests (≈7 s), including a real headless-browser run against the mock portal
+npm test            # 66 automated tests (≈7 s), including a real headless-browser run against the mock portal
+npm run test:turso  # same suite through the Turso (libsql) driver
 npm run typecheck   # TypeScript
 ```
 
@@ -148,7 +200,7 @@ The tests cover university CRUD/tier/search, course de-duplication, Spring/Fall 
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -164,11 +216,12 @@ The tests cover university CRUD/tier/search, course de-duplication, Spring/Fall 
 
 ---
 
-## 10. Project structure
+## 11. Project structure
 
 ```
+api/index.ts       Vercel serverless entry (wraps the same Express app)
 server/            Express API (TypeScript, run with tsx)
-  db/              SQLite connection, migrations (schema), defaults
+  db/              database connection (SQLite file or Turso), schema migrations, defaults
   lib/             eligibility engine, completion, normalisation, services, crypto, settings
   routes/          REST endpoints (core, programs, applications, dashboard, discovery, automation, data)
   discovery/       ingestion pipeline + providers (page monitor, Claude web research)

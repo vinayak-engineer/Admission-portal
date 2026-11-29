@@ -91,7 +91,7 @@ export async function fetchPageText(url: string, timeoutMs = 20000): Promise<{ o
 
 export interface MonitorTask { sourceId: number }
 
-export async function runPageMonitor(c: RunCounters, opts: { onlySourceIds?: number[]; fetcher?: typeof fetchPageText } = {}) {
+export async function runPageMonitor(c: RunCounters, opts: { onlySourceIds?: number[]; fetcher?: typeof fetchPageText; deadline?: number } = {}) {
   syncMonitoredSources();
   const fetcher = opts.fetcher ?? fetchPageText;
   const cfg = getSetting<any>('discovery');
@@ -103,7 +103,7 @@ export async function runPageMonitor(c: RunCounters, opts: { onlySourceIds?: num
   let checked = 0;
   const queue = [...sources];
   const worker = async () => {
-    while (queue.length) {
+    while (queue.length && Date.now() < (opts.deadline ?? Infinity)) {
       const s = queue.shift()!;
       const res = await fetcher(s.url);
       checked++;

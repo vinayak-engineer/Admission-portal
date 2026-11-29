@@ -11,7 +11,7 @@ import { DATA_DIR } from '../db/index.js';
 
 const SERVICE = 'admissions-portal-master-key';
 let cachedKey: Buffer | null = null;
-export let keyStorage: 'keychain' | 'file' | 'memory' = 'file';
+export let keyStorage: 'keychain' | 'file' | 'memory' | 'env' = 'file';
 
 function tryKeychainRead(): string | null {
   if (process.platform !== 'darwin' || process.env.PORTAL_NO_KEYCHAIN) return null;
@@ -41,6 +41,13 @@ function masterKey(): Buffer {
     keyStorage = 'memory';
     return cachedKey;
   }
+  // Hosted deployments (Vercel) provide the key as an environment variable – there is no Keychain or disk.
+  if (process.env.ENCRYPTION_KEY) {
+    if (!/^[0-9a-f]{64}$/i.test(process.env.ENCRYPTION_KEY)) throw new Error('ENCRYPTION_KEY must be 64 hex characters');
+    keyStorage = 'env';
+    return (cachedKey = Buffer.from(process.env.ENCRYPTION_KEY, 'hex'));
+  }
+  if (process.env.VERCEL) throw new Error('ENCRYPTION_KEY is not configured – required to store credentials or API keys on the hosted portal.');
   const fromChain = tryKeychainRead();
   if (fromChain && /^[0-9a-f]{64}$/.test(fromChain)) {
     keyStorage = 'keychain';

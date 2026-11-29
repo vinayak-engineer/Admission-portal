@@ -13,6 +13,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event('portal:unauthenticated'));
   if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status, data);
   return data as T;
 }

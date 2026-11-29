@@ -163,6 +163,7 @@ function Security({ s, meta }: { s: any; meta: any }) {
 }
 
 function Import() {
+  const { data: meta } = useApi<any>(['meta'], '/meta');
   const [entity, setEntity] = useState<'universities' | 'programs'>('programs');
   const [file, setFile] = useState<{ name: string; b64: string } | null>(null);
   const [preview, setPreview] = useState<any>(null);
@@ -171,7 +172,8 @@ function Import() {
   const [decisions, setDecisions] = useState<Record<number, string>>({});
   const [result, setResult] = useState<any>(null);
   const onFile = (f: File) => {
-    if (f.size > 15 * 1024 * 1024) return toast('File too large (max 15 MB)', 'error');
+    const max = meta?.hosted ? 3 : 15;
+    if (f.size > max * 1024 * 1024) return toast(`File too large (max ${max} MB${meta?.hosted ? ' on the hosted portal – split it or use the local app' : ''})`, 'error');
     const r = new FileReader();
     r.onload = () => { const s = String(r.result); setFile({ name: f.name, b64: s.slice(s.indexOf(',') + 1) }); setPreview(null); setAnalysis(null); setResult(null); };
     r.readAsDataURL(f);
@@ -242,6 +244,7 @@ function DataTab() {
         </div>
       </Card>
       <Card title={<span className="flex items-center gap-2"><DatabaseBackup size={15} />Backups</span>} actions={<button className="btn-primary btn-sm" onClick={() => create.mutate(undefined)}>Back up now</button>}>
+        {b?.hosted && <Callout className="mb-2">Your data is in a hosted Turso database, which keeps automatic point-in-time backups (restore them from the Turso dashboard). Use <b>Export → Everything (JSON)</b> for your own copy.</Callout>}
         <div className="mb-2 text-xs text-slate-500">Database: <code>{b?.database}</code><br />Backups folder: <code>{b?.dir}</code> (daily automatic backup, last 20 kept)</div>
         {!b?.files?.length ? <Empty title="No backups yet" /> : (
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto">

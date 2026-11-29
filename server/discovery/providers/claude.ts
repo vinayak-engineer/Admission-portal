@@ -10,7 +10,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod/v4';
-import { all, get } from '../../db/index.js';
+import { all, get, run } from '../../db/index.js';
 import { decryptSecret } from '../../lib/crypto.js';
 import { getSetting } from '../../lib/settings.js';
 import { CandidateSchema, ingestCandidate, type RunCounters } from '../ingest.js';
@@ -131,7 +131,7 @@ async function extract(client: Anthropic, notes: string, model: string) {
   return (resp as any).parsed_output?.candidates ?? [];
 }
 
-export async function runClaudeDiscovery(c: RunCounters, opts: { tasks?: ResearchTask[] } = {}) {
+export async function runClaudeDiscovery(c: RunCounters, opts: { tasks?: ResearchTask[]; deadline?: number } = {}) {
   const key = getAnthropicKey();
   if (!key) return { skipped: 'No Anthropic API key configured (Settings > AI provider). Running in limited mode.', failedTasks: [] as ResearchTask[] };
   const ai = getSetting<any>('ai');
@@ -142,7 +142,15 @@ export async function runClaudeDiscovery(c: RunCounters, opts: { tasks?: Researc
   const failedTasks: (ResearchTask & { error: string })[] = [];
   let scanned = 0;
   for (const task of tasks) {
+    // A research task can take a couple of minutes; on serverless, don't start one we can't finish.
+    if (opts.deadline && opts.deadline - Date.now() < 150_000) {
+      c.log.push(`[claude] time budget reached – remaining tasks continue in the next run (${tasks.length - tasks.indexOf(task)} left)`);
+      break;
+    }
     c.log.push(`[claude] ${task.label}`);
+    if (task.kind === 'university' && task.university?.name) {
+      run(`UPDATE universities SET last_researched_at = ? WHERE name = ?`, [new Date().toISOString(), task.university.name]);
+    }
     try {
       const notes = await research(client, task, model, ai.effort || 'medium');
       if (!notes) throw new Error('No research output');

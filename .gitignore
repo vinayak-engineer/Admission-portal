@@ -5,3 +5,5 @@ data/backups
 data/browser-profile
 data/.master.key
 .env
+.vercel
+.env*.local

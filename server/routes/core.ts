@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { all, audit, byId, get, insert, nowIso, run, update, todayIso } from '../db/index.js';
+import { all, audit, byId, get, insert, isHosted, nowIso, run, update, todayIso } from '../db/index.js';
 import { normalizeUniversityName, domainFromUrl } from '../lib/normalize.js';
 import { allSettings, getSetting, setSetting } from '../lib/settings.js';
 import { encryptSecret, keyStorage } from '../lib/crypto.js';
@@ -16,6 +16,7 @@ coreRouter.get('/meta', (_req, res) => {
     aiConfigured: !!(process.env.ANTHROPIC_API_KEY || getSetting<any>('ai')?.api_key_enc),
     aiKeySource: process.env.ANTHROPIC_API_KEY ? 'environment' : getSetting<any>('ai')?.api_key_enc ? 'settings (encrypted)' : null,
     keyStorage,
+    hosted: isHosted(),
     today: todayIso(),
   });
 });
