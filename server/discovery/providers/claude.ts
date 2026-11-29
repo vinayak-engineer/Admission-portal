@@ -53,7 +53,7 @@ export function planTasks(): ResearchTask[] {
   return out;
 }
 
-function scopeText() {
+export function scopeText() {
   const cfg = getSetting<any>('discovery');
   const parts = [
     `Program areas: ${(cfg.program_categories ?? []).join(', ') || 'computer science, AI, data science, analytics, information systems, technology/product management'}.`,
@@ -77,13 +77,13 @@ Rules:
 - For every fact give the exact URL where you read it. Give dates exactly as written plus ISO form (YYYY-MM-DD).
 - Note requirements for applicants with Indian degrees (e.g. 4-year B.Tech equivalence, CGPA/percentage minimums) when the page states them.`;
 
-const EXTRACT_SYSTEM = `Convert research notes into structured program candidates.
+export const EXTRACT_SYSTEM = `Convert research notes into structured program candidates.
 Only include facts explicitly present in the notes, each candidate must have a source_url taken from the notes.
 Use null for anything not stated. Dates must be ISO YYYY-MM-DD; omit deadlines without an exact date.
 confidence: High = official university page; Medium = official page but partially stated; Low = third-party source only.
 intake status: "Open" only if applications are stated as open now; "Expected" if mentioned as upcoming without confirmation; otherwise "Information Unverified".`;
 
-const ExtractionSchema = z.object({ candidates: z.array(CandidateSchema) });
+export const ExtractionSchema = z.object({ candidates: z.array(CandidateSchema) });
 
 async function research(client: Anthropic, task: ResearchTask, model: string, effort: string): Promise<string> {
   const scope = scopeText();

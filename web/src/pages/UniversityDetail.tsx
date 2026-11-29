@@ -21,7 +21,7 @@ export default function UniversityDetail() {
   const addSch = useAction((b: any) => api(`/universities/${id}/scholarships`, { method: 'POST', body: b }), { success: 'Scholarship added', onSuccess: () => setSch(null) });
   const verify = useAction(() => api('/verify', { method: 'POST', body: { entity_type: 'university', entity_id: Number(id), verification_status: 'Officially Verified' } }), { success: 'Marked as officially verified today' });
   const { data: jobs } = useApi<any[]>(['research-jobs', id], `/research/jobs/${id}`, { refetchInterval: (q: any) => (q.state.data?.[0] && ['queued', 'running'].includes(q.state.data[0].status) ? 5000 : false) } as any);
-  const researchNow = useAction(() => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started – this takes about 2–4 minutes' : 'Queued – add your Anthropic API key to start research') });
+  const researchNow = useAction(() => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started – this takes about 2–4 minutes' : 'Queued – add the free research keys in Settings to start') });
   const job = jobs?.[0];
   if (isLoading || !u) return <Spinner />;
 

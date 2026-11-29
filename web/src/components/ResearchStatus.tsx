@@ -15,6 +15,7 @@ export function ResearchBanner() {
     prev.current = finished;
   }, [finished]);
   const retryAll = useAction(() => api('/research/all', { method: 'POST', body: {} }), { success: 'Research restarted' });
+  const resume = useAction(() => api('/research/resume', { method: 'POST' }), { success: 'Resumed' });
   if (!data) return null;
   const { counts, active, aiConfigured, latest } = data;
   const failed = latest.filter((j: any) => j.status === 'failed');
@@ -22,7 +23,16 @@ export function ResearchBanner() {
     return (
       <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <KeyRound size={16} className="mt-0.5 shrink-0" />
-        <div><b>Automatic research is waiting for an Anthropic API key.</b> {counts.queued} universit{counts.queued === 1 ? 'y is' : 'ies are'} queued. <Link to="/settings?tab=ai" className="link">Add the key in Settings → AI & search provider</Link> and research starts automatically.</div>
+        <div><b>Automatic research is waiting for its keys.</b> {counts.queued} universit{counts.queued === 1 ? 'y is' : 'ies are'} queued. <Link to="/settings?tab=ai" className="link">Add the two free keys (Tavily + Gemini) in Settings → AI & search provider</Link> and research starts automatically.</div>
+      </div>
+    );
+  }
+  if (data.pause && counts.queued) {
+    return (
+      <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+        <div className="flex-1"><b>Research paused:</b> {data.pause.reason} {counts.queued} universit{counts.queued === 1 ? 'y is' : 'ies are'} waiting · resumes {new Date(data.pause.until).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</div>
+        <button className="btn-secondary btn-sm" onClick={() => resume.mutate(undefined)}>Resume now</button>
       </div>
     );
   }

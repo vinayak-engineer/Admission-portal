@@ -17,7 +17,7 @@ export default function Universities() {
   } as any);
   const [form, setForm] = useState<any>(null);
   const [addMany, setAddMany] = useState(false);
-  const research = useAction((id: number) => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started' : 'Queued – add your Anthropic API key to start research') });
+  const research = useAction((id: number) => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started' : 'Queued – add the free research keys in Settings to start') });
   const [addCourseFor, setAddCourseFor] = useState<number | null>(null);
   const [view, setView] = useState<'table' | 'cards'>('table');
   const nav = useNavigate();

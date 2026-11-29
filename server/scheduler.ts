@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, nowIso, run, todayIso, DATA_DIR, raw, dbPath, isRemoteDb } from './db/index.js';
 import { runDiscovery, isDiscoveryRunning } from './discovery/engine.js';
-import { kickWorkers } from './research/queue.js';
+import { enqueueResearch, kickWorkers } from './research/queue.js';
+import { activeProvider } from './research/providers.js';
 import { addDays, listApplications, notify } from './lib/services.js';
 import { getSetting } from './lib/settings.js';
 
@@ -18,7 +19,14 @@ export function nextRunFrom(frequency: string, from = new Date()) {
 export const JOBS: Record<string, () => Promise<string>> = {
   discovery: async () => {
     const r = await runDiscovery({ trigger: 'scheduled' });
-    return `run #${r?.id}: ${r?.status}`;
+    // With the free engine, keep data fresh by re-researching universities not checked for 30 days.
+    let requeued = 0;
+    if (activeProvider() === 'free') {
+      const stale = all(`SELECT id FROM universities WHERE archived = 0 AND (last_researched_at IS NULL OR last_researched_at < ?)`, [new Date(Date.now() - 30 * 86400_000).toISOString()]).map((u) => u.id);
+      requeued = enqueueResearch(stale);
+      await kickWorkers();
+    }
+    return `run #${r?.id}: ${r?.status}${requeued ? `, ${requeued} universities queued for refresh` : ''}`;
   },
   deadline_reminders: async () => String(runDeadlineReminders()),
   intake_status_refresh: async () => String(refreshIntakeStatuses()),

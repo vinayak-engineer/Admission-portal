@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download, Upload, Save, Trash2, KeyRound, DatabaseBackup } from 'lucide-react';
 import { api, download, fmtDateTime, toast, useAction, useApi } from '../lib/api';
@@ -97,27 +97,56 @@ function Rules({ s }: { s: any }) {
 }
 
 function AI({ s, meta }: { s: any; meta: any }) {
-  const [ai, setAi] = useState<any>({ ...s.ai, api_key: '' });
-  const [search, setSearch] = useState<any>(s.search);
+  const [ai, setAi] = useState<any>({ ...s.ai, api_key: '', gemini_key: '', tavily_key: '' });
   const save = useSaveSetting('ai');
-  const saveSearch = useSaveSetting('search');
+  const keys = meta.researchKeys ?? {};
+  const engine = meta.researchProvider;
+  const keyField = ({ k, label, set, placeholder, hint }: { k: string; label: string; set: boolean; placeholder: string; hint: ReactNode }) => (
+    <Field label={<span className="flex items-center gap-2">{label}{set ? <Badge color="green">saved</Badge> : <Badge color="amber">not set</Badge>}</span>} hint={hint}>
+      <div className="flex gap-2">
+        <input className="input font-mono" type="password" autoComplete="off" placeholder={set ? '•••••••• (saved – paste a new key to replace)' : placeholder} value={ai[k]} onChange={(e) => setAi({ ...ai, [k]: e.target.value })} />
+        {set && <button className="btn-ghost btn-sm" title="Remove saved key" onClick={() => confirm(`Remove the saved ${label}?`) && save.mutate({ [k]: '' })}><Trash2 size={12} /></button>}
+      </div>
+    </Field>
+  );
+  const saveKeys = () => {
+    const body: any = { research_provider: ai.research_provider ?? 'auto', model: ai.model, effort: ai.effort, gemini_model: ai.gemini_model || undefined };
+    for (const k of ['api_key', 'gemini_key', 'tavily_key']) if (ai[k]?.trim()) body[k] = ai[k].trim();
+    save.mutate(body);
+    setAi({ ...ai, api_key: '', gemini_key: '', tavily_key: '' });
+  };
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <Card title="AI provider (Anthropic Claude)" actions={<button className="btn-primary btn-sm" onClick={() => save.mutate({ provider: 'anthropic', model: ai.model, effort: ai.effort, ...(ai.api_key ? { api_key: ai.api_key } : {}) })}><Save size={13} />Save</button>}>
-        <Callout kind={meta.aiConfigured ? 'success' : 'warn'} className="mb-3">{meta.aiConfigured ? `API key configured (${meta.aiKeySource}).` : 'No API key – the portal runs in limited mode (official page monitoring only).'}</Callout>
-        <div className="grid gap-3">
-          <Field label="Anthropic API key" hint="Stored encrypted (AES-256-GCM, key in macOS Keychain). Alternatively set ANTHROPIC_API_KEY in .env – the environment variable takes precedence.">
-            <input className="input font-mono" type="password" autoComplete="off" placeholder={s.ai?.api_key_set ? '•••••••• (saved – enter a new key to replace)' : 'sk-ant-…'} value={ai.api_key} onChange={(e) => setAi({ ...ai, api_key: e.target.value })} />
-          </Field>
-          {s.ai?.api_key_set && <button className="btn-secondary btn-sm w-fit" onClick={() => save.mutate({ api_key: '' })}><Trash2 size={12} />Remove saved key</button>}
-          <Field label="Model"><Select value={ai.model} onChange={(v) => setAi({ ...ai, model: v })} options={['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']} /></Field>
-          <Field label="Research effort"><Select value={ai.effort} onChange={(v) => setAi({ ...ai, effort: v })} options={['low', 'medium', 'high']} /></Field>
-        </div>
-        <div className="mt-3 text-xs text-slate-500">Used only by the discovery engine for web research and structured extraction. Data sent: search criteria (countries, program areas, degree types, years, university names). Your applicant profile is never sent.</div>
-      </Card>
-      <Card title="Search provider" actions={<button className="btn-primary btn-sm" onClick={() => saveSearch.mutate(search)}><Save size={13} />Save</button>}>
-        <Field label="Web search"><Select value={search.provider} onChange={(v) => setSearch({ ...search, provider: v })} options={[{ value: 'claude_web_search', label: 'Claude web search + web fetch (via Anthropic API)' }, { value: 'none', label: 'None – official page monitoring only' }]} /></Field>
-        <div className="mt-3 text-xs text-slate-500">Official university websites are always fetched directly by the page monitor (plain HTTP GET, no personal data). The provider architecture is pluggable (server/discovery/providers) if you want to add another search API later.</div>
+    <div className="space-y-4">
+      <Callout kind={engine ? 'success' : 'warn'}>
+        {engine === 'free' ? <>Automatic research is <b>on</b>, using the free engine (Tavily search + Google Gemini).</>
+          : engine === 'anthropic' ? <>Automatic research is <b>on</b>, using Claude (Anthropic).</>
+          : <>Automatic research is <b>off</b>: add the two free keys below (Tavily + Gemini) or an Anthropic key, then click <b>Save keys</b>. Universities you've added start researching right away.</>}
+      </Callout>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card title={<span className="flex items-center gap-2">Free research engine <Badge color="green">free</Badge></span>} actions={<button className="btn-primary btn-sm" onClick={saveKeys}><Save size={13} />Save keys</button>}>
+          <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+            <li><b>Tavily</b> (finds the official pages): sign up free at <a className="link" href="https://app.tavily.com" target="_blank" rel="noreferrer">app.tavily.com</a> – no card needed – and copy your API key (starts with <code>tvly-</code>). Free plan: 1,000 credits/month ≈ 100–150 universities.</li>
+            <li><b>Google Gemini</b> (reads the pages): sign in at <a className="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> with a Google account and click <b>Create API key</b>.</li>
+            <li>Paste both keys below and click <b>Save keys</b>.</li>
+          </ol>
+          <div className="grid gap-3">
+            {keyField({ k: "tavily_key", label: "Tavily API key", set: !!keys.tavily, placeholder: "tvly-…", hint: "Stored encrypted. Used only to search university websites." })}
+            {keyField({ k: "gemini_key", label: "Gemini API key", set: !!keys.gemini, placeholder: "AIza…", hint: "Stored encrypted. On Google's free tier, content you send may be used to improve Google's products – only university names and public web pages are sent, never your profile." })}
+            <Field label="Gemini model" hint="Leave as is unless Google retires it."><input className="input font-mono" value={ai.gemini_model ?? ''} placeholder="gemini-3.8-flash" onChange={(e) => setAi({ ...ai, gemini_model: e.target.value })} /></Field>
+          </div>
+          <div className="mt-3 text-xs text-slate-500">When a free limit is reached (Tavily's monthly credits or Gemini's daily limit) research pauses and continues automatically when the limit resets.</div>
+        </Card>
+        <Card title="Anthropic Claude (paid, optional)" actions={<button className="btn-primary btn-sm" onClick={saveKeys}><Save size={13} />Save keys</button>}>
+          <div className="grid gap-3">
+            {keyField({ k: "api_key", label: "Anthropic API key", set: !!keys.anthropic, placeholder: "sk-ant-…", hint: "Optional. Claude searches the web itself and usually gives more complete results; it costs money per university. Also enables the weekly discovery of new programs." })}
+            <Field label="Claude model"><Select value={ai.model} onChange={(v) => setAi({ ...ai, model: v })} options={['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']} /></Field>
+            <Field label="Research effort"><Select value={ai.effort} onChange={(v) => setAi({ ...ai, effort: v })} options={['low', 'medium', 'high']} /></Field>
+          </div>
+        </Card>
+      </div>
+      <Card title="Which engine to use">
+        <Field label="Research engine" hint="Automatic: uses Claude if an Anthropic key is saved, otherwise the free engine."><Select className="max-w-md" value={ai.research_provider ?? 'auto'} onChange={(v) => { setAi({ ...ai, research_provider: v }); save.mutate({ research_provider: v }); }} options={[{ value: 'auto', label: 'Automatic' }, { value: 'free', label: 'Always the free engine (Tavily + Gemini)' }, { value: 'anthropic', label: 'Always Claude (Anthropic)' }]} /></Field>
+        <div className="mt-2 text-xs text-slate-500">Data sent for research: university names, your search areas (program categories, degree types, intake years) and public web pages. Your applicant profile is never sent.</div>
       </Card>
     </div>
   );

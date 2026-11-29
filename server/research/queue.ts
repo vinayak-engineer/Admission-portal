@@ -1,17 +1,18 @@
 // Automatic research queue: every university you add gets a research job. A worker picks jobs one at a
-// time (a few workers may run in parallel) and researches the university with Claude + web search.
+// time (a few workers may run in parallel) and researches the university with the configured engine
+// (free: Tavily + Gemini, or Claude web research – see providers.ts).
 //
 // Locally the worker runs in the background of the server process. On Vercel each worker is a
 // serverless invocation of /api/research/worker that processes jobs within its time limit and then
 // hands over to a fresh invocation, so any number of universities can be researched.
 import { all, get, insert, isHosted, nowIso, run, update } from '../db/index.js';
 import { notify } from '../lib/services.js';
-import { NoApiKeyError, describeAiError, getAnthropicKey, researchUniversity } from '../discovery/providers/claude.js';
+import { NoApiKeyError } from '../discovery/providers/claude.js';
+import { describeResearchError, getPause, maxParallel, researchConfigured, runResearch, setPause } from './providers.js';
 import type { RunCounters } from '../discovery/ingest.js';
 
 const STALE_MS = 12 * 60_000; // a job "running" this long was interrupted
 const MAX_ATTEMPTS = 3;
-const MAX_PARALLEL = 3;
 
 export type ResearchFn = (uni: any, c: RunCounters) => Promise<unknown>;
 
@@ -38,7 +39,7 @@ function recoverStale() {
 export function claimNext(): any | null {
   recoverStale();
   const running = get(`SELECT COUNT(*) AS n FROM research_jobs WHERE status = 'running'`)!.n;
-  if (running >= MAX_PARALLEL) return null;
+  if (running >= maxParallel()) return null;
   for (let i = 0; i < 5; i++) {
     const next = get(`SELECT id FROM research_jobs WHERE status = 'queued' ORDER BY created_at, id LIMIT 1`);
     if (!next) return null;
@@ -48,7 +49,7 @@ export function claimNext(): any | null {
   return null;
 }
 
-export async function processJob(job: any, researchFn: ResearchFn = researchUniversity) {
+export async function processJob(job: any, researchFn: ResearchFn = runResearch) {
   const uni = get('SELECT * FROM universities WHERE id = ?', [job.university_id]);
   if (!uni) { update('research_jobs', job.id, { status: 'failed', error: 'University was deleted', finished_at: nowIso() }); return; }
   const runId = insert('discovery_runs', { trigger: 'manual', providers_json: ['research'], scope_json: { university: uni.name }, status: 'running', started_at: nowIso() });
@@ -69,7 +70,14 @@ export async function processJob(job: any, researchFn: ResearchFn = researchUniv
       update('discovery_runs', runId, { status: 'cancelled', finished_at: nowIso(), log_json: [e.message] });
       return;
     }
-    const { message, retryable } = describeAiError(e);
+    const { message, retryable, pauseUntil } = describeResearchError(e);
+    if (pauseUntil) {
+      // A free quota ran out: pause the whole queue and put this job back without counting an attempt.
+      setPause(pauseUntil, message);
+      update('research_jobs', job.id, { status: 'queued', attempts: Math.max(0, job.attempts - 1), started_at: null, error: message, log_json: c.log });
+      update('discovery_runs', runId, { status: 'cancelled', finished_at: nowIso(), log_json: [...c.log, message] });
+      return;
+    }
     c.log.push(`[research] FAILED: ${message}`);
     const retry = retryable && job.attempts < MAX_ATTEMPTS;
     update('research_jobs', job.id, { status: retry ? 'queued' : 'failed', error: message, finished_at: retry ? null : nowIso(), log_json: c.log, programs_found: c.programs_found, programs_added: c.programs_added });
@@ -80,7 +88,7 @@ export async function processJob(job: any, researchFn: ResearchFn = researchUniv
 /** Process queued jobs until none are left or the deadline is near (a job needs ~2–4 minutes). */
 export async function drainQueue(opts: { deadline?: number; researchFn?: ResearchFn } = {}) {
   let processed = 0;
-  while ((opts.researchFn || getAnthropicKey()) && (!opts.deadline || opts.deadline - Date.now() > 200_000)) {
+  while ((opts.researchFn || researchConfigured()) && !getPause() && (!opts.deadline || opts.deadline - Date.now() > 200_000)) {
     const job = claimNext();
     if (!job) break;
     await processJob(job, opts.researchFn);
@@ -97,8 +105,8 @@ let localDraining = false;
  * Make sure work is happening. Locally: start background workers in this process.
  * On Vercel: start fresh serverless worker invocations (each runs up to ~5 minutes).
  */
-export async function kickWorkers(count = MAX_PARALLEL) {
-  if (!getAnthropicKey()) return; // nothing can be researched yet – jobs wait until a key is added
+export async function kickWorkers(count = maxParallel()) {
+  if (!researchConfigured() || getPause()) return; // no keys yet, or a free quota is used up – jobs wait
   const queued = get(`SELECT COUNT(*) AS n FROM research_jobs WHERE status = 'queued'`)!.n;
   if (!queued) return;
   if (!isHosted()) {
@@ -123,5 +131,5 @@ export function researchStatus() {
   const latest = all(`SELECT j.*, u.name AS university_name, u.tier FROM research_jobs j JOIN universities u ON u.id = j.university_id
     WHERE j.id IN (SELECT MAX(id) FROM research_jobs GROUP BY university_id) ORDER BY j.id DESC`);
   const active = latest.filter((j) => j.status === 'queued' || j.status === 'running');
-  return { counts: { queued: counts.queued ?? 0, running: counts.running ?? 0, done: counts.done ?? 0, failed: counts.failed ?? 0 }, active: active.length, latest };
+  return { counts: { queued: counts.queued ?? 0, running: counts.running ?? 0, done: counts.done ?? 0, failed: counts.failed ?? 0 }, active: active.length, latest, pause: getPause() };
 }

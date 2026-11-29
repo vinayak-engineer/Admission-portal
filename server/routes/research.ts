@@ -4,7 +4,7 @@ import { all, audit, get, insert, isHosted, tx, update } from '../db/index.js';
 import { updateTracked } from '../lib/services.js';
 import { domainFromUrl, normalizeUniversityName } from '../lib/normalize.js';
 import { parseUniversityList } from '../lib/universityList.js';
-import { getAnthropicKey } from '../discovery/providers/claude.js';
+import { activeProvider, clearPause, keyStatus, researchConfigured } from '../research/providers.js';
 import { enqueueResearch, kickWorkers, researchStatus } from '../research/queue.js';
 
 export const researchRouter = Router();
@@ -70,7 +70,7 @@ researchRouter.post('/universities/bulk', (req, res) => {
   const queued = doResearch ? enqueueResearch(ids) : 0;
   audit('university', null, 'bulk_add', { created: created.length, existing: existing.length, queued });
   if (queued) startWork();
-  res.status(201).json({ created, existing, skipped, queued, aiConfigured: !!getAnthropicKey() });
+  res.status(201).json({ created, existing, skipped, queued, aiConfigured: researchConfigured() });
 });
 
 researchRouter.post('/universities/:id/research', (req, res) => {
@@ -78,7 +78,7 @@ researchRouter.post('/universities/:id/research', (req, res) => {
   if (!get('SELECT id FROM universities WHERE id = ?', [id])) return res.status(404).json({ error: 'Not found' });
   const queued = enqueueResearch([id]);
   startWork();
-  res.json({ queued, aiConfigured: !!getAnthropicKey() });
+  res.json({ queued, aiConfigured: researchConfigured() });
 });
 
 /** Research every (active) university – e.g. after adding the API key. */
@@ -87,14 +87,21 @@ researchRouter.post('/research/all', (req, res) => {
   const ids = all(`SELECT id FROM universities WHERE archived = 0 ${where} ORDER BY tier, name`).map((u) => u.id);
   const queued = enqueueResearch(ids);
   startWork();
-  res.json({ queued, aiConfigured: !!getAnthropicKey() });
+  res.json({ queued, aiConfigured: researchConfigured() });
 });
 
 researchRouter.get('/research/status', (_req, res) => {
   const s = researchStatus();
   // If work is queued but no worker seems to be running (e.g. a restart), nudge one.
   if (s.counts.queued > 0 && s.counts.running === 0) startWork();
-  res.json({ ...s, aiConfigured: !!getAnthropicKey() });
+  res.json({ ...s, aiConfigured: researchConfigured(), provider: activeProvider(), keys: keyStatus() });
+});
+
+/** Resume a queue paused because a free limit was reached (e.g. after upgrading a plan). */
+researchRouter.post('/research/resume', (_req, res) => {
+  clearPause();
+  startWork();
+  res.json({ ok: true });
 });
 
 researchRouter.get('/research/jobs/:universityId', (req, res) => {

@@ -28,7 +28,7 @@ export default function AddUniversities({ open, onClose }: { open: boolean; onCl
 
   const add = useAction(() => api('/universities/bulk', { method: 'POST', body: { universities: list, research: true, updateTiers } }), {
     onSuccess: (r: any) => {
-      toast(`${r.created.length} added${r.existing.length ? `, ${r.existing.length} already in your list` : ''}. ${r.aiConfigured ? `Researching ${r.queued} universit${r.queued === 1 ? 'y' : 'ies'} now…` : 'Add your Anthropic API key to start research.'}`, 'success');
+      toast(`${r.created.length} added${r.existing.length ? `, ${r.existing.length} already in your list` : ''}. ${r.aiConfigured ? `Researching ${r.queued} universit${r.queued === 1 ? 'y' : 'ies'} now…` : 'Add the free research keys in Settings to start research.'}`, 'success');
       onClose();
     },
   });
@@ -64,7 +64,7 @@ export default function AddUniversities({ open, onClose }: { open: boolean; onCl
       </p>
       {meta && !meta.aiConfigured && (
         <Callout kind="warn" className="mb-3">
-          Automatic research needs an Anthropic API key, which isn't set yet. You can add the universities now; research starts as soon as you add the key in{' '}
+          Automatic research needs two free keys (Tavily + Google Gemini) that aren't set yet. You can add the universities now; research starts as soon as you save the keys in{' '}
           <Link to="/settings?tab=ai" className="link" onClick={onClose}>Settings → AI & search provider</Link>.
         </Callout>
       )}

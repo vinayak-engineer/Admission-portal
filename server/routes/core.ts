@@ -4,6 +4,7 @@ import { normalizeUniversityName, domainFromUrl } from '../lib/normalize.js';
 import { allSettings, getSetting, setSetting } from '../lib/settings.js';
 import { encryptSecret, keyStorage } from '../lib/crypto.js';
 import { kickWorkers } from '../research/queue.js';
+import { activeProvider, clearPause, keyStatus, researchConfigured } from '../research/providers.js';
 import { waitUntil } from '@vercel/functions';
 import { getProfile, listPrograms, notify, recordHistory, updateTracked, groupBy } from '../lib/services.js';
 import { profileCompleteness } from '../lib/eligibility.js';
@@ -15,7 +16,9 @@ export const coreRouter = Router();
 coreRouter.get('/meta', (_req, res) => {
   res.json({
     ...C,
-    aiConfigured: !!(process.env.ANTHROPIC_API_KEY || getSetting<any>('ai')?.api_key_enc),
+    aiConfigured: researchConfigured(),
+    researchProvider: activeProvider(),
+    researchKeys: keyStatus(),
     aiKeySource: process.env.ANTHROPIC_API_KEY ? 'environment' : getSetting<any>('ai')?.api_key_enc ? 'settings (encrypted)' : null,
     keyStorage,
     hosted: isHosted(),
@@ -220,7 +223,11 @@ coreRouter.post('/verify', (req, res) => {
 // ---------------------------------------------------------------- settings & credentials
 coreRouter.get('/settings', (_req, res) => {
   const s = allSettings();
-  if (s.ai?.api_key_enc) s.ai = { ...s.ai, api_key_enc: undefined, api_key_set: true };
+  // Never return secrets – only whether each key is set.
+  if (s.ai) {
+    const { api_key_enc, gemini_key_enc, tavily_key_enc, ...rest } = s.ai;
+    s.ai = { ...rest, api_key_set: !!api_key_enc, gemini_key_set: !!gemini_key_enc, tavily_key_set: !!tavily_key_enc };
+  }
   const jobs = all('SELECT * FROM scheduled_jobs ORDER BY id');
   res.json({ settings: s, jobs });
 });
@@ -231,16 +238,19 @@ coreRouter.put('/settings/:key', (req, res) => {
   if (key === 'ai') {
     const current = getSetting<any>('ai');
     value = { ...current, ...value };
-    if (typeof value.api_key === 'string') {
-      if (value.api_key.trim()) value.api_key_enc = encryptSecret(value.api_key.trim());
-      else delete value.api_key_enc;
+    // Plain keys arrive once, are encrypted, and are never stored or returned in clear text.
+    for (const [plain, enc] of [['api_key', 'api_key_enc'], ['gemini_key', 'gemini_key_enc'], ['tavily_key', 'tavily_key_enc']] as const) {
+      if (typeof value[plain] === 'string') {
+        if (value[plain].trim()) value[enc] = encryptSecret(value[plain].trim());
+        else delete value[enc];
+      }
+      delete value[plain];
     }
-    delete value.api_key;
-    delete value.api_key_set;
+    delete value.api_key_set; delete value.gemini_key_set; delete value.tavily_key_set;
   }
   setSetting(key, value);
   audit('settings', null, 'update', { key });
-  if (key === 'ai' && value.api_key_enc) { const p = kickWorkers(); if (isHosted()) waitUntil(p); } // start queued research now that a key exists
+  if (key === 'ai' && researchConfigured()) { clearPause(); const p = kickWorkers(); if (isHosted()) waitUntil(p); } // start queued research now that keys exist
   res.json({ ok: true });
 });
 

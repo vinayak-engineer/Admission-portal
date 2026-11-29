@@ -193,7 +193,7 @@ export function ingestCandidate(raw: unknown, c: RunCounters, opts: IngestOption
     } else {
       update('universities', uni.id, { last_researched_at: now });
     }
-    const official = isOfficialUrl(cand.source_url, uni.website, uni.domain);
+    const official = isOfficialUrl(cand.source_url, uni.website, uni.domain) && cand.confidence !== 'Low';
     const verification = official ? 'Officially Verified' : 'Secondary Source';
 
     // ---- program
