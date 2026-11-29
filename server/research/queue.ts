@@ -29,6 +29,8 @@ export function enqueueResearch(universityIds: number[]): number {
 }
 
 function recoverStale() {
+  // A job claimed but never started (setup error / instance died at once) goes back quickly, without using an attempt.
+  run(`UPDATE research_jobs SET status = 'queued', attempts = MAX(0, attempts - 1) WHERE status = 'running' AND discovery_run_id IS NULL AND started_at < ?`, [new Date(Date.now() - 2 * 60_000).toISOString()]);
   const cutoff = new Date(Date.now() - STALE_MS).toISOString();
   run(`UPDATE research_jobs SET status = 'failed', finished_at = ?, error = 'Research was interrupted repeatedly (time limit).'
        WHERE status = 'running' AND started_at < ? AND attempts >= ?`, [nowIso(), cutoff, MAX_ATTEMPTS]);
@@ -52,8 +54,14 @@ export function claimNext(): any | null {
 export async function processJob(job: any, researchFn: ResearchFn = runResearch) {
   const uni = get('SELECT * FROM universities WHERE id = ?', [job.university_id]);
   if (!uni) { update('research_jobs', job.id, { status: 'failed', error: 'University was deleted', finished_at: nowIso() }); return; }
-  const runId = insert('discovery_runs', { trigger: 'manual', providers_json: ['research'], scope_json: { university: uni.name }, status: 'running', started_at: nowIso() });
-  update('research_jobs', job.id, { discovery_run_id: runId });
+  let runId: number;
+  try {
+    runId = insert('discovery_runs', { trigger: 'manual', providers_json: ['research'], scope_json: { university: uni.name }, status: 'running', started_at: nowIso() });
+    update('research_jobs', job.id, { discovery_run_id: runId });
+  } catch (e: any) {
+    update('research_jobs', job.id, { status: 'failed', finished_at: nowIso(), error: `Could not start research (database error): ${String(e?.message ?? e).slice(0, 200)}` });
+    return;
+  }
   const c: RunCounters = { runId, programs_found: 0, programs_added: 0, programs_updated: 0, universities_added: 0, notifications_created: 0, log: [] };
   try {
     await researchFn(uni, c);
@@ -126,6 +134,7 @@ export async function kickWorkers(count = maxParallel()) {
 }
 
 export function researchStatus() {
+  recoverStale(); // the UI polls this, so interrupted jobs get picked up again promptly
   const counts = Object.fromEntries(all(`SELECT status, COUNT(*) AS n FROM research_jobs GROUP BY status`).map((r) => [r.status, r.n]));
   // Latest job per university
   const latest = all(`SELECT j.*, u.name AS university_name, u.tier FROM research_jobs j JOIN universities u ON u.id = j.university_id

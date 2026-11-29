@@ -59,7 +59,7 @@ discoveryRouter.post('/discovery/resume', (_req, res) => {
 });
 
 discoveryRouter.get('/discovery/runs', (_req, res) => {
-  res.json(all('SELECT id, trigger, providers_json, status, started_at, finished_at, sources_checked, universities_scanned, programs_found, programs_added, programs_updated, universities_added, notifications_created, failed_searches, errors_json FROM discovery_runs ORDER BY id DESC LIMIT 100'));
+  res.json(all('SELECT id, "trigger", providers_json, status, started_at, finished_at, sources_checked, universities_scanned, programs_found, programs_added, programs_updated, universities_added, notifications_created, failed_searches, errors_json FROM discovery_runs ORDER BY id DESC LIMIT 100'));
 });
 discoveryRouter.get('/discovery/runs/:id', (req, res) => {
   const r = get('SELECT * FROM discovery_runs WHERE id = ?', [Number(req.params.id)]);

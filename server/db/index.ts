@@ -206,13 +206,17 @@ export function pick(table: string, data: Row, exclude: string[] = ['id', 'creat
   return out;
 }
 
+/** Quote an identifier (column names come only from PRAGMA table_info, never from user input). */
+const q = (name: string) => `"${name.replace(/"/g, '')}"`;
+
 export function insert(table: string, data: Row): number {
   const cols = columns(table);
   const row = pick(table, data, ['id']);
   if (cols.has('created_at') && row.created_at == null) row.created_at = nowIso();
   if (cols.has('updated_at') && row.updated_at == null) row.updated_at = nowIso();
   const keys = Object.keys(row);
-  const sql = `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
+  // Column names are quoted: some (e.g. "trigger") are SQL keywords that Turso rejects unquoted.
+  const sql = `INSERT INTO ${table} (${keys.map(q).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
   return run(sql, keys.map((k) => row[k])).lastId;
 }
 
@@ -222,7 +226,7 @@ export function update(table: string, id: number, data: Row, idCol = 'id'): numb
   if (cols.has('updated_at')) row.updated_at = nowIso();
   const keys = Object.keys(row);
   if (!keys.length) return 0;
-  const sql = `UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE ${idCol} = ?`;
+  const sql = `UPDATE ${table} SET ${keys.map((k) => `${q(k)} = ?`).join(', ')} WHERE ${q(idCol)} = ?`;
   return run(sql, [...keys.map((k) => row[k]), id]).changes;
 }
 
