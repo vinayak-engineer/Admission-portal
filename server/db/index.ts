@@ -1,9 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { MIGRATIONS } from './schema.js';
+// Static import so Vercel's bundler includes the Turso driver (its native binary is added via vercel.json includeFiles).
+import Libsql from 'libsql';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(here, '../..');
@@ -35,9 +36,8 @@ export function isHosted() {
 }
 
 function openLibsql(target: string, authToken?: string): Driver {
-  // libsql is CommonJS with a better-sqlite3-compatible synchronous API.
-  const Database = createRequire(import.meta.url)('libsql');
-  return new Database(target, authToken ? { authToken } : {});
+  // libsql has a better-sqlite3-compatible synchronous API.
+  return new (Libsql as any)(target, authToken ? { authToken } : {}) as Driver;
 }
 
 export function nowIso() {
