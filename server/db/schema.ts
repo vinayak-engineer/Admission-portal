@@ -552,4 +552,25 @@ CREATE TABLE saved_views (
 );
 `,
   },
+  {
+    name: "002_research_jobs.sql",
+    sql: `
+-- One row per research request for a university (queue for the automatic research worker).
+CREATE TABLE research_jobs (
+  id INTEGER PRIMARY KEY,
+  university_id INTEGER NOT NULL REFERENCES universities(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','done','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  programs_found INTEGER NOT NULL DEFAULT 0,
+  programs_added INTEGER NOT NULL DEFAULT 0,
+  programs_updated INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  log_json TEXT DEFAULT '[]',
+  discovery_run_id INTEGER REFERENCES discovery_runs(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+);
+CREATE INDEX idx_research_jobs_status ON research_jobs(status, created_at);
+CREATE INDEX idx_research_jobs_univ ON research_jobs(university_id);
+`,
+  },
 ];

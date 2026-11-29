@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, Upload, Save, Trash2, KeyRound, DatabaseBackup } from 'lucide-react';
 import { api, download, fmtDateTime, toast, useAction, useApi } from '../lib/api';
 import { Badge, Callout, Card, Empty, Field, ListInput, PageHeader, Select, Spinner, Tabs, clsx } from '../components/ui';
 import { DEFAULT_SECTIONS, NOTIFICATION_TYPES } from '../../../shared/constants';
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<'general' | 'rules' | 'ai' | 'security' | 'import' | 'data' | 'audit'>('general');
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState<'general' | 'rules' | 'ai' | 'security' | 'import' | 'data' | 'audit'>((sp.get('tab') as any) ?? 'general');
   const { data } = useApi<any>(['settings'], '/settings');
   const { data: meta } = useApi<any>(['meta'], '/meta');
   if (!data || !meta) return <Spinner />;

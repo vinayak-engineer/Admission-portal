@@ -38,6 +38,10 @@ No database server, Docker, Python or Xcode tools are needed. SQLite is built in
 
 ## 2. First steps
 
+**The main workflow:** click **Add universities** (Dashboard or Universities page), type your Tier 1 and Tier 2 university names or upload your Excel/CSV list, and click **Add & research automatically**. The portal then researches every university by itself (official website, matching Master's and Integrated Master's + PhD courses, Spring/Fall intakes, deadlines, entry requirements, fees, fee waivers, scholarships) and checks your eligibility. Progress shows live; each university takes about 2–4 minutes and several run in parallel. This needs an Anthropic API key (Settings → AI & search provider); without it the universities wait in the queue. Excel tiers are detected automatically from a "Tier" column, "Tier 1"/"Tier 2" columns or sheets, or "Tier 1" heading rows.
+
+Optional extras:
+
 1. **Applicant Profile**: review the pre-filled education data (B.Tech CSE–DS, CGPA 6.86/10, Class 10/12, interests, career goals) and add the missing fields: name, contact details, English test, work experience in months (enter `0` if none), academic subjects, preferred countries. Missing values are never assumed. Programs that need them show "missing information".
 2. **Import your spreadsheets** (Settings → Import): upload `.xlsx`/`.csv`, map columns, review duplicates and diffs, then import. Download a template from the same screen.
 3. **Universities**: set Tier 1 / Tier 2. Switching tier never touches programs, intakes or applications.

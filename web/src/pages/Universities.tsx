@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Download, LayoutGrid, Rows3, Archive, ArrowLeftRight } from 'lucide-react';
+import { Plus, Download, LayoutGrid, Rows3, Archive, ArrowLeftRight, Sparkles, RefreshCw } from 'lucide-react';
+import AddUniversities from '../components/AddUniversities';
+import { ResearchBadge, ResearchBanner } from '../components/ResearchStatus';
 import { api, download, qs, useAction, useApi, relTime } from '../lib/api';
 import { DeadlineChip, Empty, PageHeader, Select, Spinner, TierBadge, VerificationBadge, Badge } from '../components/ui';
 import { ProgramForm, UniversityForm } from '../components/forms';
@@ -10,8 +12,12 @@ export default function Universities() {
   const [sp, setSp] = useSearchParams();
   const f = Object.fromEntries(sp.entries());
   const setF = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
-  const { data, isLoading } = useApi<any[]>(['universities', f], `/universities${qs(f)}`);
+  const { data, isLoading } = useApi<any[]>(['universities', f], `/universities${qs(f)}`, {
+    refetchInterval: (q: any) => (q.state.data?.some((u: any) => u.research && ['queued', 'running'].includes(u.research.status)) ? 8000 : false),
+  } as any);
   const [form, setForm] = useState<any>(null);
+  const [addMany, setAddMany] = useState(false);
+  const research = useAction((id: number) => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started' : 'Queued – add your Anthropic API key to start research') });
   const [addCourseFor, setAddCourseFor] = useState<number | null>(null);
   const [view, setView] = useState<'table' | 'cards'>('table');
   const nav = useNavigate();
@@ -25,8 +31,10 @@ export default function Universities() {
         actions={<>
           <button className="btn-secondary" onClick={() => download(`/export/universities${qs({ tier: f.tier, format: 'xlsx' })}`)}><Download size={14} />Excel</button>
           <button className="btn-secondary" onClick={() => download(`/export/universities${qs({ tier: f.tier })}`)}><Download size={14} />CSV</button>
-          <button className="btn-primary" onClick={() => setForm({})}><Plus size={14} />Add university</button>
+          <button className="btn-secondary" onClick={() => setForm({})}><Plus size={14} />Add one with details</button>
+          <button className="btn-primary" onClick={() => setAddMany(true)}><Sparkles size={14} />Add universities</button>
         </>} />
+      <ResearchBanner />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-sm">
           {[['', 'All'], ['1', 'Tier 1'], ['2', 'Tier 2']].map(([v, l]) => <button key={v} onClick={() => setF('tier', v)} className={`rounded px-3 py-1 ${(f.tier ?? '') === v ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{l}</button>)}
@@ -45,7 +53,7 @@ export default function Universities() {
         </div>
       </div>
       {isLoading ? <Spinner /> : !data?.length ? (
-        <div className="card"><Empty title="No universities yet">Add universities manually, import your Excel/CSV list (Settings → Import), or let discovery find them.</Empty></div>
+        <div className="card"><Empty title="No universities yet">Type your Tier 1 and Tier 2 university names or upload your Excel list – the portal researches the courses for you.<div className="mt-3"><button className="btn-primary" onClick={() => setAddMany(true)}><Sparkles size={14} />Add universities</button></div></Empty></div>
       ) : view === 'cards' ? (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {data.map((u) => (
@@ -65,13 +73,14 @@ export default function Universities() {
         <div className="card overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-slate-200 bg-slate-50"><tr>
-              {['University', 'Tier', 'Country', 'City', 'Ranking', 'Programs', 'Eligible', 'Spring', 'Fall', 'Apps started', 'Submitted', 'Next deadline', 'Last researched', ''].map((h) => <th key={h} className="th">{h}</th>)}
+              {['University', 'Tier', 'Research', 'Country', 'City', 'Ranking', 'Programs', 'Eligible', 'Spring', 'Fall', 'Apps started', 'Submitted', 'Next deadline', 'Last researched', ''].map((h) => <th key={h} className="th">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50">
                   <td className="td"><button className="link text-left font-medium" onClick={() => nav(`/universities/${u.id}`)}>{u.name}</button>{u.origin === 'discovery' && <Badge color="indigo" className="ml-1">discovered</Badge>}{u.archived ? <Badge className="ml-1">archived</Badge> : null}</td>
                   <td className="td"><TierBadge tier={u.tier} /></td>
+                  <td className="td"><ResearchBadge r={u.research} /></td>
                   <td className="td">{u.country ?? '—'}</td>
                   <td className="td">{u.city ?? '—'}</td>
                   <td className="td tabular-nums">{u.best_rank ? `#${u.best_rank}` : '—'}</td>
@@ -84,6 +93,7 @@ export default function Universities() {
                   <td className="td"><DeadlineChip date={u.next_deadline} /></td>
                   <td className="td text-xs text-slate-500">{relTime(u.last_researched_at)}</td>
                   <td className="td whitespace-nowrap text-right">
+                    <button className="btn-ghost btn-sm" title="Search the web again for this university's courses" disabled={u.research && ['queued', 'running'].includes(u.research.status)} onClick={() => research.mutate(u.id)}><RefreshCw size={12} />Research</button>
                     <button className="btn-ghost btn-sm" onClick={() => setForm(u)}>Edit</button>
                     <button className="btn-ghost btn-sm" title="Change tier" onClick={() => tier.mutate({ id: u.id, tier: u.tier === 1 ? 2 : 1 })}><ArrowLeftRight size={12} />T{u.tier === 1 ? 2 : 1}</button>
                     <button className="btn-ghost btn-sm" onClick={() => setAddCourseFor(u.id)}>+ Course</button>
@@ -96,6 +106,7 @@ export default function Universities() {
           </table>
         </div>
       )}
+      <AddUniversities open={addMany} onClose={() => setAddMany(false)} />
       <UniversityForm open={!!form} onClose={() => setForm(null)} initial={form?.id ? form : undefined} />
       <ProgramForm open={!!addCourseFor} onClose={() => setAddCourseFor(null)} universityId={addCourseFor ?? undefined} />
     </div>

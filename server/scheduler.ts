@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, nowIso, run, todayIso, DATA_DIR, raw, dbPath, isRemoteDb } from './db/index.js';
 import { runDiscovery, isDiscoveryRunning } from './discovery/engine.js';
+import { kickWorkers } from './research/queue.js';
 import { addDays, listApplications, notify } from './lib/services.js';
 import { getSetting } from './lib/settings.js';
 
@@ -56,7 +57,7 @@ export async function runDueJobs(): Promise<{ job: string; ok: boolean; error?: 
 let timer: NodeJS.Timeout | null = null;
 export function startScheduler() {
   run('UPDATE scheduled_jobs SET running = 0'); // clear stale flags after a crash/restart
-  const tick = () => runDueJobs().catch((e) => console.error('[scheduler]', e));
+  const tick = () => runDueJobs().then(() => kickWorkers()).catch((e) => console.error('[scheduler]', e));
   setTimeout(tick, 5_000);
   timer = setInterval(tick, 60_000);
 }

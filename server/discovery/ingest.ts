@@ -130,7 +130,11 @@ function categorize(name: string, hint?: string | null): string | null {
   return hint ?? null;
 }
 
-export interface IngestOptions { autoAdd?: boolean; allowNewUniversities?: boolean; families?: string[]; years?: number[] }
+export interface IngestOptions {
+  autoAdd?: boolean; allowNewUniversities?: boolean; families?: string[]; years?: number[];
+  /** Targeted research: attach every candidate to this university (no name matching, no new universities). */
+  universityId?: number;
+}
 
 /**
  * Ingest one candidate. Returns what happened. All writes are in one transaction.
@@ -157,8 +161,18 @@ export function ingestCandidate(raw: unknown, c: RunCounters, opts: IngestOption
 
   return tx(() => {
     // ---- university
-    let uni = findUniversity(cand.university.name, cand.university.website);
+    let uni = opts.universityId ? get('SELECT * FROM universities WHERE id = ?', [opts.universityId]) : findUniversity(cand.university.name, cand.university.website);
     const now = nowIso();
+    if (opts.universityId && uni) {
+      // Fill in basic details the user did not provide (never overwrite what they entered).
+      const fill: Record<string, any> = {};
+      const site = validUrl(cand.university.website);
+      if (!uni.website && site) { fill.website = site; fill.domain = domainFromUrl(site); }
+      if (!uni.country && cand.university.country) fill.country = cand.university.country;
+      if (!uni.city && cand.university.city) fill.city = cand.university.city;
+      if (!uni.admissions_url && validUrl(cand.university.admissions_url)) fill.admissions_url = validUrl(cand.university.admissions_url);
+      if (Object.keys(fill).length) { update('universities', uni.id, fill); uni = get('SELECT * FROM universities WHERE id = ?', [uni.id]); }
+    }
     if (!uni) {
       if (!allowNewUnis) {
         record(c.runId, 'university', cand.university, 'ignored', { note: 'New universities disabled in discovery settings', source_url: cand.source_url });

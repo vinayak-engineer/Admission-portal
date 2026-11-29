@@ -108,7 +108,7 @@ export function meHandler(req: Request, res: Response) {
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!authRequired()) return next();
   const p = req.path;
-  if (p === '/api/health' || p.startsWith('/api/auth/') || p === '/api/cron/tick') return next();
+  if (p === '/api/health' || p.startsWith('/api/auth/') || p === '/api/cron/tick' || p === '/api/research/worker') return next();
   if (!p.startsWith('/api/')) return next(); // static UI assets; the UI shows the login screen
   const err = configError();
   if (err) return res.status(503).json({ error: `Login is not set up: ${err}`, code: 'AUTH_NOT_CONFIGURED' });

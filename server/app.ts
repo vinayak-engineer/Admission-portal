@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import { PROJECT_ROOT, isHosted } from './db/index.js';
 import { isCronAuthorized, loginHandler, logoutHandler, meHandler, requireAuth } from './lib/auth.js';
 import { runDueJobs } from './scheduler.js';
+import { researchRouter } from './routes/research.js';
+import { drainQueue, kickWorkers } from './research/queue.js';
 import { coreRouter } from './routes/core.js';
 import { programsRouter } from './routes/programs.js';
 import { applicationsRouter } from './routes/applications.js';
@@ -48,7 +50,18 @@ export function createApp() {
   // Scheduled jobs on Vercel: Vercel Cron calls this daily; it runs whatever jobs are due.
   app.get('/api/cron/tick', async (req, res) => {
     if (!isCronAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' });
-    res.json({ ran: await runDueJobs() });
+    const ran = await runDueJobs();
+    await kickWorkers(); // resume any queued research
+    res.json({ ran });
+  });
+  // Research worker (started by the app itself; protected by CRON_SECRET). Processes queued universities
+  // within the serverless time limit, then hands over to a fresh invocation if more are waiting.
+  app.post('/api/research/worker', async (req, res) => {
+    if (!isCronAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' });
+    const started = Date.now();
+    const result = await drainQueue({ deadline: isHosted() ? started + 290_000 : undefined });
+    if (result.remaining > 0) await kickWorkers(1);
+    res.json(result);
   });
   app.use('/api', coreRouter);
   app.use('/api', programsRouter);
@@ -57,6 +70,7 @@ export function createApp() {
   app.use('/api', discoveryRouter);
   app.use('/api', automationRouter);
   app.use('/api', dataRouter);
+  app.use('/api', researchRouter);
   // A local fake university portal used to test/demo the automation agent safely (local app only).
   if (!hosted) app.use('/mock-portal', mockPortalRouter);
 

@@ -3,6 +3,8 @@ import { all, audit, byId, get, insert, isHosted, nowIso, run, update, todayIso 
 import { normalizeUniversityName, domainFromUrl } from '../lib/normalize.js';
 import { allSettings, getSetting, setSetting } from '../lib/settings.js';
 import { encryptSecret, keyStorage } from '../lib/crypto.js';
+import { kickWorkers } from '../research/queue.js';
+import { waitUntil } from '@vercel/functions';
 import { getProfile, listPrograms, notify, recordHistory, updateTracked, groupBy } from '../lib/services.js';
 import { profileCompleteness } from '../lib/eligibility.js';
 import * as C from '../../shared/constants.js';
@@ -56,7 +58,9 @@ coreRouter.get('/universities', (req, res) => {
     FROM universities u WHERE ${where.join(' AND ')} ORDER BY u.tier, u.name`, params);
   const { byUni, appsByUni } = universityStats();
   const today = todayIso();
+  const jobs = new Map(all(`SELECT * FROM research_jobs WHERE id IN (SELECT MAX(id) FROM research_jobs GROUP BY university_id)`).map((j) => [j.university_id, j]));
   let rows = unis.map((u) => {
+    const job = jobs.get(u.id);
     const progs = byUni.get(u.id) ?? [];
     const apps = appsByUni.get(u.id) ?? [];
     const nextDeadline = progs.map((p) => p.next_deadline).filter((d): d is string => !!d && d >= today).sort()[0] ?? null;
@@ -73,6 +77,7 @@ coreRouter.get('/universities', (req, res) => {
       applications_submitted: apps.filter((a) => SUBMITTED_STATUSES.includes(a.status)).length,
       next_deadline: nextDeadline,
       shortlisted: progs.some((p) => p.shortlisted),
+      research: job ? { status: job.status, error: job.error, programs_found: job.programs_found, programs_added: job.programs_added, finished_at: job.finished_at, started_at: job.started_at } : null,
     };
   });
   if (q.eligible === '1') rows = rows.filter((r) => r.eligible_programs + r.potentially_eligible_programs > 0);
@@ -235,6 +240,7 @@ coreRouter.put('/settings/:key', (req, res) => {
   }
   setSetting(key, value);
   audit('settings', null, 'update', { key });
+  if (key === 'ai' && value.api_key_enc) { const p = kickWorkers(); if (isHosted()) waitUntil(p); } // start queued research now that a key exists
   res.json({ ok: true });
 });
 

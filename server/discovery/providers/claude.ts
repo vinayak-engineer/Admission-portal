@@ -88,7 +88,7 @@ const ExtractionSchema = z.object({ candidates: z.array(CandidateSchema) });
 async function research(client: Anthropic, task: ResearchTask, model: string, effort: string): Promise<string> {
   const scope = scopeText();
   const prompt = task.kind === 'university'
-    ? `Research graduate programs at ${task.university!.name}${task.university!.country ? ` (${task.university!.country})` : ''}${task.university!.website ? `, official site ${task.university!.website}` : ''}.\n${scope}\nFor each relevant program report: official title, degree type, department, program URL, application portal URL, duration, tuition (amount, currency, period), application fee and any fee-waiver policy, intakes (season + year) with application opening/priority/final/international deadlines, and key entry requirements (minimum degree, accepted disciplines, minimum GPA/percentage, IELTS/TOEFL minimums, GRE/GMAT policy, work experience, math/programming prerequisites). Include scholarships with deadlines if stated.`
+    ? `Research graduate programs at ${task.university!.name}${task.university!.country ? ` (${task.university!.country})` : ''}${task.university!.website ? `, official site ${task.university!.website}` : ''}.\n${scope}\nFirst identify the university's official website (and its country and city). Then find EVERY relevant program it offers within the scope (up to 15), including integrated Master's + PhD programs if it has them, using the official graduate program and admissions pages. For each relevant program report: official title, degree type, department, program URL, application portal URL, duration, tuition (amount, currency, period), application fee and any fee-waiver policy, intakes (season + year) with application opening/priority/final/international deadlines, and key entry requirements (minimum degree, accepted disciplines, minimum GPA/percentage, IELTS/TOEFL minimums, GRE/GMAT policy, work experience, math/programming prerequisites). Include scholarships with deadlines if stated.`
     : `Find universities in ${task.country} that offer graduate programs matching the scope below and accept international students.\n${scope}\nList up to 8 programs at well-regarded universities. For each, confirm on the official university website and report: university name, city, official website, program title, degree type, program URL, intakes with deadlines, tuition, application fee/fee waiver, and key entry requirements.`;
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [{ role: 'user', content: prompt }];
   let text = '';
@@ -129,6 +129,43 @@ async function extract(client: Anthropic, notes: string, model: string) {
   } as any);
   if (resp.stop_reason === 'refusal') throw new Error('Extraction declined by the model');
   return (resp as any).parsed_output?.candidates ?? [];
+}
+
+export class NoApiKeyError extends Error {
+  constructor() { super('No Anthropic API key configured. Add it in Settings → AI & search provider to enable automatic research.'); }
+}
+
+/** Human-readable message for an Anthropic SDK error. */
+export function describeAiError(e: any): { message: string; retryable: boolean } {
+  if (e instanceof NoApiKeyError) return { message: e.message, retryable: false };
+  if (e instanceof Anthropic.AuthenticationError) return { message: 'The Anthropic API key was rejected – check it in Settings.', retryable: false };
+  if (e instanceof Anthropic.PermissionDeniedError) return { message: 'The Anthropic API key has no access to this model or tool.', retryable: false };
+  if (e instanceof Anthropic.RateLimitError) return { message: 'Anthropic API rate limit reached – will retry.', retryable: true };
+  if (e instanceof Anthropic.APIError) return { message: `Anthropic API error ${e.status ?? ''}: ${e.message}`, retryable: (e.status ?? 500) >= 500 };
+  if (e instanceof Anthropic.APIConnectionError) return { message: 'Could not reach the Anthropic API – will retry.', retryable: true };
+  return { message: String(e?.message ?? e), retryable: false };
+}
+
+/**
+ * Research ONE university (the one you added) and attach all programs, intakes, deadlines,
+ * requirements, fees and scholarships found to it. Throws on failure (see describeAiError).
+ */
+export async function researchUniversity(uni: { id: number; name: string; website?: string | null; country?: string | null }, c: RunCounters) {
+  const key = getAnthropicKey();
+  if (!key) throw new NoApiKeyError();
+  const ai = getSetting<any>('ai');
+  const model = ai.model || 'claude-opus-5-5';
+  const client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 10 * 60 * 1000 });
+  const task: ResearchTask = { kind: 'university', label: `Research ${uni.name}`, university: uni };
+  c.log.push(`[research] ${uni.name}: searching official sources`);
+  const notes = await research(client, task, model, ai.effort || 'medium');
+  if (!notes) throw new Error('The research step returned no information.');
+  c.log.push(`[research] ${uni.name}: extracting programs`);
+  const candidates = await extract(client, notes, model);
+  c.log.push(`[research] ${uni.name}: ${candidates.length} program(s) found`);
+  const cfg = getSetting<any>('discovery');
+  for (const cand of candidates) ingestCandidate(cand, c, { years: cfg.years, universityId: uni.id, autoAdd: true });
+  return { notes, candidates: candidates.length };
 }
 
 export async function runClaudeDiscovery(c: RunCounters, opts: { tasks?: ResearchTask[]; deadline?: number } = {}) {

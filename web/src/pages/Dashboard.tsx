@@ -1,4 +1,8 @@
+import { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { Sparkles } from 'lucide-react';
+import AddUniversities from '../components/AddUniversities';
+import { ResearchBanner } from '../components/ResearchStatus';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { qs, useApi, relTime } from '../lib/api';
 import { Card, DeadlineChip, ELIG_HEX, Empty, Kpi, PageHeader, Progress, Select, Spinner, TierBadge, VerificationBadge, Badge, Callout } from '../components/ui';
@@ -17,6 +21,7 @@ export default function Dashboard() {
   const go = (path: string, extra: Record<string, string> = {}) => nav(`${path}${qs({ tier: f.tier, ...extra })}`);
   const k = data?.kpis;
   const active = Object.values(f).filter(Boolean).length;
+  const [addMany, setAddMany] = useState(false);
 
   return (
     <div>
@@ -24,6 +29,16 @@ export default function Dashboard() {
       {profile?.completeness?.missingCore?.length > 0 && (
         <Callout kind="warn" className="mb-4">Your profile is missing <b>{profile.completeness.missingCore.join(', ')}</b> – eligibility can't be assessed. <Link to="/profile" className="link">Complete profile →</Link></Callout>
       )}
+      <ResearchBanner />
+      {k && k.totalUniversities === 0 && active === 0 && (
+        <div className="card mb-5 flex flex-col items-center gap-3 px-6 py-10 text-center">
+          <div className="rounded-full bg-indigo-50 p-3 text-indigo-600"><Sparkles size={24} /></div>
+          <h2 className="text-lg font-semibold">Start by adding your universities</h2>
+          <p className="max-w-xl text-sm text-slate-600">Type your Tier 1 and Tier 2 university names, or upload your Excel list. The portal then researches each one on the web – courses, Spring/Fall intakes, deadlines, requirements, fees and fee waivers – and checks your eligibility automatically.</p>
+          <button className="btn-primary" onClick={() => setAddMany(true)}><Sparkles size={14} />Add universities</button>
+        </div>
+      )}
+      <AddUniversities open={addMany} onClose={() => setAddMany(false)} />
       <div className="card mb-5 grid grid-cols-2 gap-2 p-3 md:grid-cols-4 xl:grid-cols-8">
         <Select value={f.tier} onChange={(v) => setF('tier', v)} placeholder="All tiers" options={[{ value: '1', label: 'Tier 1' }, { value: '2', label: 'Tier 2' }]} />
         <Select value={f.country} onChange={(v) => setF('country', v)} placeholder="All countries" options={data?.filterOptions?.countries ?? []} />

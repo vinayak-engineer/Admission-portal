@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeftRight, Pencil, Plus, Archive, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Pencil, Plus, Archive, Trash2, RefreshCw } from 'lucide-react';
+import { ResearchBadge } from '../components/ResearchStatus';
 import { api, fmtDate, fmtDateTime, useAction, useApi, money } from '../lib/api';
 import { Card, DeadlineChip, EligibilityBadge, Empty, ExtLink, Field, Modal, PageHeader, Spinner, Stat, StatusBadge, Tabs, TierBadge, VerificationBadge, Badge, Select } from '../components/ui';
 import { ProgramForm, UniversityForm } from '../components/forms';
@@ -19,6 +20,9 @@ export default function UniversityDetail() {
   const delRank = useAction((rid: number) => api(`/rankings/${rid}`, { method: 'DELETE' }));
   const addSch = useAction((b: any) => api(`/universities/${id}/scholarships`, { method: 'POST', body: b }), { success: 'Scholarship added', onSuccess: () => setSch(null) });
   const verify = useAction(() => api('/verify', { method: 'POST', body: { entity_type: 'university', entity_id: Number(id), verification_status: 'Officially Verified' } }), { success: 'Marked as officially verified today' });
+  const { data: jobs } = useApi<any[]>(['research-jobs', id], `/research/jobs/${id}`, { refetchInterval: (q: any) => (q.state.data?.[0] && ['queued', 'running'].includes(q.state.data[0].status) ? 5000 : false) } as any);
+  const researchNow = useAction(() => api(`/universities/${id}/research`, { method: 'POST' }), { success: (r: any) => (r.aiConfigured ? 'Research started – this takes about 2–4 minutes' : 'Queued – add your Anthropic API key to start research') });
+  const job = jobs?.[0];
   if (isLoading || !u) return <Spinner />;
 
   return (
@@ -26,12 +30,24 @@ export default function UniversityDetail() {
       <div className="mb-2 text-sm"><Link to="/universities" className="link">← Universities</Link></div>
       <PageHeader title={u.name} subtitle={<span className="flex flex-wrap items-center gap-2"><TierBadge tier={u.tier} />{[u.city, u.country].filter(Boolean).join(', ')}{u.best_rank ? ` · Best global rank #${u.best_rank}` : ''}<VerificationBadge status={u.verification_status} />{u.archived ? <Badge>Archived</Badge> : null}</span>}
         actions={<>
+          <button className="btn-primary" disabled={job && ['queued', 'running'].includes(job.status)} onClick={() => researchNow.mutate(undefined)}><RefreshCw size={14} />{job && ['queued', 'running'].includes(job.status) ? 'Researching…' : job ? 'Research again' : 'Research now'}</button>
           <button className="btn-secondary" onClick={() => tier.mutate(u.tier === 1 ? 2 : 1)}><ArrowLeftRight size={14} />Move to Tier {u.tier === 1 ? 2 : 1}</button>
           <button className="btn-secondary" onClick={() => verify.mutate(undefined)}>Mark verified</button>
           <button className="btn-secondary" onClick={() => archive.mutate(undefined)}><Archive size={14} />{u.archived ? 'Unarchive' : 'Archive'}</button>
           <button className="btn-secondary" onClick={() => setEdit(true)}><Pencil size={14} />Edit</button>
           <button className="btn-primary" onClick={() => setAddCourse(true)}><Plus size={14} />Add course</button>
         </>} />
+      {job && (
+        <div className={`mb-4 rounded-lg border px-4 py-2.5 text-sm ${job.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-900' : job.status === 'done' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-indigo-200 bg-indigo-50 text-indigo-900'}`}>
+          <div className="flex flex-wrap items-center gap-2"><b>Automatic research:</b> <ResearchBadge r={job} />
+            {job.status === 'done' && <span>{job.programs_found} matching course(s) found, {job.programs_added} new · finished {fmtDateTime(job.finished_at)}</span>}
+            {job.status === 'running' && <span>searching the official website… started {fmtDateTime(job.started_at)}</span>}
+            {job.status === 'queued' && <span>waiting for a free research slot</span>}
+            {job.status === 'failed' && <span>{job.error}</span>}
+          </div>
+          {job.log_json?.length > 0 && <details className="mt-1 text-xs"><summary className="cursor-pointer">Research log</summary><pre className="mt-1 whitespace-pre-wrap">{job.log_json.join('\n')}</pre></details>}
+        </div>
+      )}
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'programs', label: `Programs (${u.programs.length})` }, { key: 'overview', label: 'Overview & links' }, { key: 'applications', label: `Applications (${u.applications.length})` }, { key: 'updates', label: 'Research updates & history' }]} />
 
       {tab === 'programs' && (
