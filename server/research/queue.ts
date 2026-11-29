@@ -113,7 +113,7 @@ export async function kickWorkers(count = MAX_PARALLEL) {
   const n = Math.min(count, queued);
   await Promise.all(Array.from({ length: n }, () =>
     // Fire the request and move on – the worker keeps running on its own after we stop waiting.
-    fetch(`https://${host}/api/research/worker`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` }, signal: AbortSignal.timeout(2500) })
+    fetch(`https://${host}/api/research/worker`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, 'X-Portal-Client': '1' }, signal: AbortSignal.timeout(2500) })
       .catch(() => { /* timeout expected: the worker continues */ })));
 }
 
