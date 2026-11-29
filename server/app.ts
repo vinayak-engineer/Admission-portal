@@ -60,7 +60,9 @@ export function createApp() {
     if (!isCronAuthorized(req)) return res.status(401).json({ error: 'Unauthorized' });
     const started = Date.now();
     const result = await drainQueue({ deadline: isHosted() ? started + 290_000 : undefined });
-    if (result.remaining > 0) await kickWorkers(1);
+    // Hand over only if this worker actually did work and stopped because of the time limit.
+    // (A worker that found no free slot must not start another one, or workers would loop.)
+    if (result.remaining > 0 && result.processed > 0) await kickWorkers(1);
     res.json(result);
   });
   app.use('/api', coreRouter);

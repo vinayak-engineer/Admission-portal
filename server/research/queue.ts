@@ -126,7 +126,10 @@ export async function kickWorkers(count = maxParallel()) {
   }
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
   if (!host || !process.env.CRON_SECRET) { console.error('[research] cannot start worker: missing host or CRON_SECRET'); return; }
-  const n = Math.min(count, queued);
+  // Never start more workers than there are free slots.
+  const running = get(`SELECT COUNT(*) AS n FROM research_jobs WHERE status = 'running'`)!.n;
+  const n = Math.min(count, queued, Math.max(0, maxParallel() - running));
+  if (n <= 0) return;
   await Promise.all(Array.from({ length: n }, () =>
     // Fire the request and move on – the worker keeps running on its own after we stop waiting.
     fetch(`https://${host}/api/research/worker`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.CRON_SECRET}`, 'X-Portal-Client': '1' }, signal: AbortSignal.timeout(2500) })
