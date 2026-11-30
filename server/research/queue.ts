@@ -145,3 +145,16 @@ export function researchStatus() {
   const active = latest.filter((j) => j.status === 'queued' || j.status === 'running');
   return { counts: { queued: counts.queued ?? 0, running: counts.running ?? 0, done: counts.done ?? 0, failed: counts.failed ?? 0 }, active: active.length, latest, pause: getPause() };
 }
+
+/**
+ * One-time repair (Dec 2026): jobs that failed with the Turso column-name bug ("Could not start research
+ * (database error)…TRIGGER") are put back in the queue once the fix is deployed. Runs only once.
+ */
+export function requeueColumnBugFailures() {
+  const flag = get(`SELECT value_json FROM user_settings WHERE key = 'repair_trigger_case'`);
+  if (flag) return 0;
+  const r = run(`UPDATE research_jobs SET status = 'queued', attempts = 0, error = NULL, finished_at = NULL
+                 WHERE status = 'failed' AND error LIKE 'Could not start research (database error)%'`);
+  run(`INSERT OR REPLACE INTO user_settings (key, value_json, updated_at) VALUES ('repair_trigger_case', ?, ?)`, [JSON.stringify({ requeued: r.changes, at: nowIso() }), nowIso()]);
+  return r.changes;
+}

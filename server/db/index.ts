@@ -126,11 +126,13 @@ function toSql(v: any): any {
   return v;
 }
 
-/** Parse *_json columns on the way out. */
+/** Parse *_json columns on the way out (and normalise any upper-case column names from the server). */
 export function hydrate<T extends Row | undefined>(row: T): T {
   if (!row) return row;
   const out: Row = {};
-  for (const [k, v] of Object.entries(row)) {
+  for (const [rawKey, v] of Object.entries(row)) {
+    if (rawKey === '_metadata') continue; // libsql driver internals
+    const k = /[A-Z]/.test(rawKey) ? rawKey.toLowerCase() : rawKey;
     if (k.endsWith('_json') && typeof v === 'string') {
       try { out[k] = JSON.parse(v); } catch { out[k] = v; }
     } else out[k] = v;
@@ -190,7 +192,9 @@ export function tx<T>(fn: () => T): T {
 export function columns(table: string): Set<string> {
   let c = columnCache.get(table);
   if (!c) {
-    c = new Set((raw().prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((r) => r.name as string));
+    // Lower-cased: SQLite column names are case-insensitive, and Turso's server may report some in upper case
+    // (e.g. "TRIGGER"). All columns in this app's schema are lower case.
+    c = new Set((raw().prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((r) => String(r.name).toLowerCase()));
     columnCache.set(table, c);
   }
   return c;

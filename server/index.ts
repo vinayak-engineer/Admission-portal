@@ -5,6 +5,7 @@ import { ensureDefaults } from './db/seed.js';
 import { createApp } from './app.js';
 import { startScheduler, stopScheduler } from './scheduler.js';
 import { closeAll } from './automation/agent.js';
+import { requeueColumnBugFailures } from './research/queue.js';
 
 // Every file the server creates (database, WAL, backups, browser profiles) is owner-only.
 process.umask(0o077);
@@ -20,6 +21,7 @@ if (fs.existsSync(envFile)) {
 
 openDb();
 ensureDefaults();
+requeueColumnBugFailures();
 const port = Number(process.env.PORT ?? 4317);
 const app = createApp();
 // Bind to loopback only: the portal is never exposed to your network or the internet.

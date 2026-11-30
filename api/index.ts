@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { openDb } from '../server/db/index.js';
 import { ensureDefaults } from '../server/db/seed.js';
 import { createApp } from '../server/app.js';
+import { requeueColumnBugFailures } from '../server/research/queue.js';
 
 let app: ReturnType<typeof createApp> | null = null;
 let initError: string | null = null;
@@ -13,6 +14,7 @@ function init() {
   try {
     openDb();
     ensureDefaults();
+    requeueColumnBugFailures();
     app = createApp();
   } catch (e: any) {
     initError = String(e?.message ?? e);
