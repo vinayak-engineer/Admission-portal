@@ -147,25 +147,47 @@ function bindParams(params: any): any[] | Row {
   return o;
 }
 
+/**
+ * Turso closes idle connections; the next query then fails with "connection closed" / stream errors.
+ * Outside a transaction such a query is safe to retry once on a fresh connection.
+ */
+const DROPPED = /connection closed|Hrana\(Http|stream (not found|expired|closed)|STREAM_EXPIRED|ECONNRESET|socket hang up/i;
+function withReconnect<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e: any) {
+    if (!isRemoteDb() || txDepth > 0 || !DROPPED.test(String(e?.message ?? e))) throw e;
+    console.warn("[db] connection dropped – reconnecting:", String(e?.message ?? e).slice(0, 120));
+    openDb();
+    return fn();
+  }
+}
+
 export function all<T = any>(sql: string, params: any = []): T[] {
-  const st = raw().prepare(sql);
-  const p = bindParams(params);
-  const rows = Array.isArray(p) ? st.all(...p) : st.all(p);
-  return (rows as Row[]).map((r) => hydrate({ ...r })) as T[];
+  return withReconnect(() => {
+    const st = raw().prepare(sql);
+    const p = bindParams(params);
+    const rows = Array.isArray(p) ? st.all(...p) : st.all(p);
+    return (rows as Row[]).map((r) => hydrate({ ...r })) as T[];
+  });
 }
 
 export function get<T = any>(sql: string, params: any = []): T | undefined {
-  const st = raw().prepare(sql);
-  const p = bindParams(params);
-  const r = Array.isArray(p) ? st.get(...p) : st.get(p);
-  return r ? (hydrate({ ...(r as Row) }) as T) : undefined;
+  return withReconnect(() => {
+    const st = raw().prepare(sql);
+    const p = bindParams(params);
+    const r = Array.isArray(p) ? st.get(...p) : st.get(p);
+    return r ? (hydrate({ ...(r as Row) }) as T) : undefined;
+  });
 }
 
 export function run(sql: string, params: any = []) {
-  const st = raw().prepare(sql);
-  const p = bindParams(params);
-  const r = Array.isArray(p) ? st.run(...p) : st.run(p);
-  return { changes: Number(r.changes), lastId: Number(r.lastInsertRowid) };
+  return withReconnect(() => {
+    const st = raw().prepare(sql);
+    const p = bindParams(params);
+    const r = Array.isArray(p) ? st.run(...p) : st.run(p);
+    return { changes: Number(r.changes), lastId: Number(r.lastInsertRowid) };
+  });
 }
 
 let txDepth = 0;
